@@ -35,7 +35,8 @@ object Filters {
             conf.getStringList("Cloud-Thesaurus.Urls"),
             conf.getStringList("Cloud-Thesaurus.Ignored"),
             updateCloud = true,
-            notify = notify
+            notify = notify,
+            whiteWords = conf.getStringList("WhiteList")
         )
     }
 }

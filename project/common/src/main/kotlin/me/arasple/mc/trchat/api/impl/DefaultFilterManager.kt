@@ -50,12 +50,16 @@ object DefaultFilterManager : FilterManager {
         cloudUrls: List<String>,
         ignoredCloudWords: List<String>,
         updateCloud: Boolean,
-        notify: ProxyCommandSender?
+        notify: ProxyCommandSender?,
+        whiteWords: List<String>
     ) {
         // 初始化本地配置
         Filter.setSensitiveWord(localWords)
         Filter.setPunctuations(punctuations)
         Filter.setReplacement(replacement)
+        white_words.clear()
+        white_words.addAll(whiteWords)
+        Filter.setWhiteWords(white_words)
 
         DefaultFilterManager.isCloudEnabled = isCloudEnabled
         cloud_url += cloudUrls

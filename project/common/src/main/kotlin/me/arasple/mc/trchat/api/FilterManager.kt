@@ -21,7 +21,8 @@ interface FilterManager {
         cloudUrls: List<String>,
         ignoredCloudWords: List<String>,
         updateCloud: Boolean = true,
-        notify: ProxyCommandSender? = console()
+        notify: ProxyCommandSender? = console(),
+        whiteWords: List<String> = emptyList()
     )
 
     /**
