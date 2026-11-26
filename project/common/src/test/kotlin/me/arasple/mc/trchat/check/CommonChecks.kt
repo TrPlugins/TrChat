@@ -1,0 +1,154 @@
+package me.arasple.mc.trchat.check
+
+import me.arasple.mc.trchat.module.internal.filter.Filter
+import me.arasple.mc.trchat.util.parseString
+import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
+import me.arasple.mc.trchat.util.proxy.ProxyCodec
+import me.arasple.mc.trchat.util.proxy.buildMessage
+import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
+import me.arasple.mc.trchat.util.proxy.common.Message
+import me.arasple.mc.trchat.util.proxy.common.MessageBuilder
+import me.arasple.mc.trchat.util.proxy.common.MessageReader
+import me.arasple.mc.trchat.util.proxy.serverPermissionNode
+import java.nio.charset.StandardCharsets
+import java.util.UUID
+
+private var failures = 0
+
+private fun check(name: String, expected: Any?, actual: Any?) {
+    val ok = expected == actual
+    println("${if (ok) "PASS" else "FAIL"} $name | expected=$expected actual=$actual")
+    if (!ok) failures++
+}
+
+private fun filterCheck(name: String, input: String, expected: String, expectedCount: Int) {
+    val result = Filter.doFilter(input)
+    check("$name text", expected, result.filtered)
+    check("$name count", expectedCount, result.sensitiveWords)
+}
+
+private fun proxyCheck(
+    name: String,
+    data: Array<String>,
+    listenPerm: String,
+    ownPort: String,
+    permissionPrefix: String,
+    perms: Set<String>,
+    expected: Boolean
+) {
+    val actual = canReceiveBroadcast(data, listenPerm, ownPort, permissionPrefix) { node -> node in perms }
+    check(name, expected, actual)
+}
+
+private fun legacyPacket(
+    sourceName: String = "",
+    sourcePort: String = "30001",
+    enforce: Boolean = true,
+    prefix: String = DEFAULT_SERVER_PERMISSION_PREFIX
+): Array<String> = arrayOf(
+    "BroadcastRaw", "id", "raw", "", "true", "", "fallback", "sender", "",
+    sourceName, sourcePort, enforce.toString(), prefix
+)
+
+private fun splitPackets(fields: Array<String>): List<String> {
+    val uid = UUID.randomUUID().parseString()
+    return MessageBuilder.create(arrayOf(uid, *fields)).map { String(it, StandardCharsets.UTF_8) }
+}
+
+private fun reassemble(packets: List<String>): Message {
+    var message = Message()
+    packets.forEach { message = MessageReader.read(it) }
+    return message
+}
+
+private fun broadcast(
+    raw: String = "raw",
+    sourceName: String = "survival",
+    permissionPrefix: String = DEFAULT_SERVER_PERMISSION_PREFIX
+): Array<String> = arrayOf(
+    "BroadcastRaw", "uuid", raw, "perm", "true", "30001;30002",
+    "fallback", "sender", "a,b", sourceName, "30001", "true", permissionPrefix
+)
+
+fun main() {
+    Filter.setReplacement('*')
+    Filter.setPunctuations(listOf(" ", "@", "$", ".", "!", "　"))
+
+    Filter.setWhiteWords(listOf("has been"))
+    Filter.setSensitiveWord(listOf("sb"))
+    filterCheck("whitelist phrase untouched", "has been", "has been", 0)
+    filterCheck("bad word outside whitelist", "has been sb", "has been **", 1)
+    filterCheck("ignored punctuation bypass", "s b", "* *", 1)
+    filterCheck("plain bad word", "sb", "**", 1)
+    filterCheck("case insensitive", "SB", "**", 1)
+    filterCheck("fullwidth converted", "ｓｂ", "**", 1)
+
+    Filter.setWhiteWords(emptyList())
+    Filter.setSensitiveWord(listOf("@$$"))
+    filterCheck("word with ignored symbols", "@$$", "***", 1)
+    filterCheck("word with ignored symbols inline", "a @$$ b", "a *** b", 1)
+
+    Filter.setSensitiveWord(listOf("fuck"))
+    filterCheck("punctuation preserved in output", "f u c k", "* * * *", 1)
+    filterCheck("no false positive", "hello", "hello", 0)
+
+    Filter.setWhiteWords(listOf("has been", "good boy"))
+    Filter.setSensitiveWord(listOf("sb", "fuck"))
+    filterCheck("multiple whitelist phrases", "good boy has been", "good boy has been", 0)
+    filterCheck("whitelist does not hide later word", "good boy fuck", "good boy ****", 1)
+
+    check("default permission node", "trchat.server.a", serverPermissionNode("", "A"))
+    check("custom permission node", "trchat.server.a", serverPermissionNode("trchat.server.", "A"))
+    check("missing dot normalized", "custom.a", serverPermissionNode("custom", "A"))
+
+    val fromA = legacyPacket(sourceName = "a")
+    proxyCheck("feature off allows everyone", legacyPacket(enforce = false), "", "30002", "", emptySet(), true)
+    proxyCheck("missing source permission", fromA, "", "30002", "", emptySet(), false)
+    proxyCheck("default prefix granted", fromA, "", "30002", "", setOf("trchat.server.a"), true)
+    proxyCheck("custom prefix granted", legacyPacket(sourceName = "a", prefix = "my.server."), "", "30002", "my.server.", setOf("my.server.a"), true)
+    proxyCheck("custom prefix mismatch", legacyPacket(sourceName = "a", prefix = "trchat.server."), "", "30002", "custom.", setOf("trchat.server.a"), false)
+    proxyCheck("source server exempt", fromA, "", "30001", "", emptySet(), true)
+    proxyCheck("listen permission still required", fromA, "trchat.global", "30002", "", setOf("trchat.server.a"), false)
+    proxyCheck("both permissions granted", fromA, "trchat.global", "30002", "", setOf("trchat.server.a", "trchat.global"), true)
+    val byPort = legacyPacket()
+    proxyCheck("fallback to port granted", byPort, "", "30002", "", setOf("trchat.server.30001"), true)
+    proxyCheck("fallback to port denied", byPort, "", "30002", "", emptySet(), false)
+
+    val original = broadcast()
+    val packet = ProxyCodec.fromLegacyArray(original)
+    check("legacy fields decoded", true, packet != null)
+    val envelope = ProxyCodec.encode(packet!!)
+    check("envelope has version", true, envelope.contains("\"v\":2"))
+    check("envelope has named field", true, envelope.contains("\"listenPerm\":\"perm\""))
+    check("envelope has type", true, envelope.contains("\"type\":\"BroadcastRaw\""))
+    val decoded = ProxyCodec.decode(envelope)
+    check("envelope decoded", true, decoded != null)
+    check("roundtrip fields", original.toList(), ProxyCodec.toLegacyArray(decoded!!).toList())
+
+    val singlePackets = splitPackets(original)
+    check("single packet", 1, singlePackets.size)
+    check("reassembled fields", original.toList(), reassemble(singlePackets).build().toList())
+    val encodedPackets = buildMessage(*original).map { String(it, StandardCharsets.UTF_8) }
+    check("envelope roundtrip via buildMessage", original.toList(), reassemble(encodedPackets).build().toList())
+
+    val unknown = arrayOf("UnknownType", "payload")
+    check("unknown type passthrough", unknown.toList(), reassemble(splitPackets(unknown)).build().toList())
+
+    val large = broadcast(raw = "x".repeat(35000))
+    val largePackets = splitPackets(large)
+    check("large message fragmented", true, largePackets.size > 1)
+    check("large roundtrip", large.toList(), reassemble(largePackets).build().toList())
+
+    val lossPackets = splitPackets(large).filterIndexed { index, _ -> index != 1 }
+    check("loss detected", false, reassemble(lossPackets).isCompleted())
+    val duplicatePackets = splitPackets(large)
+    check("duplicate detected", false, reassemble(duplicatePackets + duplicatePackets[0]).isCompleted())
+    val completePackets = splitPackets(large)
+    check("complete message accepted", true, reassemble(completePackets).isCompleted())
+    check("delayed duplicate ignored", false, MessageReader.read(completePackets[0]).isCompleted())
+
+    if (failures > 0) {
+        throw AssertionError("$failures check(s) failed")
+    }
+    println("ALL CHECKS PASSED")
+}
