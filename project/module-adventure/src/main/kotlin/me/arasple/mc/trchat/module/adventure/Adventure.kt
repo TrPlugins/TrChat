@@ -47,8 +47,11 @@ private val legacyFormatNames = mapOf(
 )
 
 private val legacyHexRegex = Regex("(?i)(?:&x|§x)((?:&|§)[0-9a-f]){6}")
+private val braceHexRegex = Regex("(?i)&\\{#([0-9a-f]{6})\\}")
 private val shortHexRegex = Regex("(?i)&#([0-9a-f]{6})")
 private val legacyCodeRegex = Regex("(?i)[&§]([0-9a-fk-or])")
+private val trChatRainbowRegex = Regex("<(?:r|rainbow)(?:#\\d+)?(?::[^>]*)?>")
+private val trChatGradientRegex = Regex("<(?:g|gradient)(?:#\\d+)?((?::#(?:[0-9a-f]{6}|[0-9a-f]{3})){2,})(?::[^>]*)?>", RegexOption.IGNORE_CASE)
 
 /**
  * 将旧版颜色码转换为 MiniMessage 标签, 使两种格式可以共存。
@@ -58,7 +61,10 @@ fun String.toMiniMessageSource(): String {
         val hex = match.value.drop(2).filter { it != '&' && it != '§' }
         "<#${hex.lowercase()}>"
     }
+    source = source.replace(braceHexRegex) { match -> "<#${match.groupValues[1].lowercase()}>" }
     source = source.replace(shortHexRegex) { match -> "<#${match.groupValues[1].lowercase()}>" }
+    source = source.replace(trChatGradientRegex) { match -> "<gradient${match.groupValues[1]}>" }
+    source = source.replace(trChatRainbowRegex) { "<rainbow>" }
     return source.replace(legacyCodeRegex) { match ->
         val code = match.groupValues[1].lowercase()[0]
         val name = legacyColorNames[code] ?: legacyFormatNames[code] ?: return@replace match.value
