@@ -27,8 +27,11 @@ import java.util.concurrent.*
 object BungeeProxyManager : ProxyMessageManager {
 
     init {
-        PlatformFactory.registerAPI<ProxyMessageManager>(this)
-        server<ProxyServer>().registerChannel(TrChatBungee.TRCHAT_CHANNEL)
+        // 防止在误判平台时执行 Bungee 专有初始化 (例如 Velocity 被 shade 进 Bungee API)
+        if (Platform.CURRENT == Platform.BUNGEE) {
+            PlatformFactory.registerAPI<ProxyMessageManager>(this)
+            server<ProxyServer>().registerChannel(TrChatBungee.TRCHAT_CHANNEL)
+        }
     }
 
     override val executor: ExecutorService by unsafeLazy {
