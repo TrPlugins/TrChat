@@ -1,6 +1,6 @@
 package me.arasple.mc.trchat.module.display.format.obj
 
-import me.arasple.mc.trchat.module.adventure.parseMiniMessage
+import me.arasple.mc.trchat.module.adventure.parseChatMiniMessage
 import me.arasple.mc.trchat.module.internal.hook.hookItemsAdder
 import me.arasple.mc.trchat.module.internal.script.Condition
 import me.arasple.mc.trchat.module.internal.script.kether.KetherHandler
@@ -36,7 +36,7 @@ open class Text(val content: String, val condition: Condition?) {
         text = hookItemsAdder.replaceFontImages(text, null)
         text = text.replaceWithOrder(*vars)
         return if (miniMessage) {
-            text.parseMiniMessage()
+            text.parseChatMiniMessage()
         } else if (isDragonCoreHooked) {
             Components.text(text.colorify(), color = false)
         } else {

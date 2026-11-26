@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.display.format
 
+import me.arasple.mc.trchat.module.adventure.parseChatMiniMessage
 import me.arasple.mc.trchat.module.conf.file.SpecialChars
 import me.arasple.mc.trchat.module.display.format.obj.Style
 import me.arasple.mc.trchat.module.display.format.obj.Style.Companion.applyTo
@@ -99,7 +100,19 @@ class MsgComponent(
             val text = if (specialCharsPrefix.isNotEmpty() && coloredText.hasSpecialChars(SpecialChars.specialChars))
                 coloredText.wrapSpecialChars(specialCharsPrefix, channelColor, SpecialChars.specialChars)
             else coloredText
-            component.append(toTextComponent(sender, text))
+            val part = if (sender is Player && sender.hasPermission(MINIMESSAGE_PERMISSION)) {
+                applyStyle(sender, text.parseChatMiniMessage(), text)
+            } else {
+                toTextComponent(sender, text)
+            }
+            component.append(part)
+        }
+        return component
+    }
+
+    private fun applyStyle(sender: CommandSender, component: ComponentText, vararg vars: String): ComponentText {
+        style.forEach {
+            it.applyTo(component, sender, *vars)
         }
         return component
     }
@@ -111,13 +124,12 @@ class MsgComponent(
         } else {
             Components.text(message)
         }
-        style.forEach {
-            it.applyTo(component, sender, *vars)
-        }
-        return component
+        return applyStyle(sender, component, *vars)
     }
 
     companion object {
+
+        private const val MINIMESSAGE_PERMISSION = "trchat.minimessage"
 
         private val parser = VariableReader()
 
