@@ -55,7 +55,7 @@ class PrivateChannel(
     }
 
     override fun registerCommand() {
-        if (bindings.command.isNullOrEmpty() || TrChatBukkit.isActivated) return
+        if (bindings.command.isNullOrEmpty() || commandsRegistered || TrChatBukkit.isActivated) return
         command(
             name = bindings.command[0],
             aliases = subList(bindings.command, 1),

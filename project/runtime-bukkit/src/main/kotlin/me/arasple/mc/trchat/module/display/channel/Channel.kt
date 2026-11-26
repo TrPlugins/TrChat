@@ -60,7 +60,9 @@ open class Channel(
     }
 
     open fun registerCommand() {
-        if (bindings.command.isNullOrEmpty() || TrChatBukkit.isActivated) return
+        // 开服后不再注册频道命令: 命令改动必须重启服务端, 避免 reload 时
+        // 反复修改 Bukkit 命令表触发 Paper 异步命令构建的 ConcurrentModificationException (#522)
+        if (bindings.command.isNullOrEmpty() || commandsRegistered || TrChatBukkit.isActivated) return
         command(
             name = bindings.command[0],
             aliases = subList(bindings.command, 1),
@@ -359,6 +361,16 @@ open class Channel(
     companion object {
 
         val channels = mutableMapOf<String, Channel>()
+
+        /**
+         * 命令是否已在开服时完成注册。reload 期间保持 true, 不再注册或注销任何命令。
+         */
+        internal var commandsRegistered = false
+            private set
+
+        internal fun markCommandsRegistered() {
+            commandsRegistered = true
+        }
 
         fun join(player: Player, channel: String, hint: Boolean = true): Boolean {
             val id = channels.keys.firstOrNull { channel.equals(it, ignoreCase = true) } ?: return false

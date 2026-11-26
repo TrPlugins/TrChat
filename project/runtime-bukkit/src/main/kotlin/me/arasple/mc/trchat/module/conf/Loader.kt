@@ -81,6 +81,8 @@ object Loader {
 //            }
             loadChannel(it)
         }
+        // 首次加载完成后锁定命令注册, 后续 reload 不再改动 Bukkit 命令表 (#522)
+        Channel.markCommandsRegistered()
 
         TrChatReloadEvent.Channel(Channel.channels).call()
         return Channel.channels.size
