@@ -27,6 +27,8 @@ open class Text(val content: String, val condition: Condition?) {
     val dynamic = papiRegex.containsMatchIn(content)
 
     open fun process(sender: CommandSender, vararg vars: String): ComponentText {
+        // 安全约束（issue #398，2.0.2 起）：PAPI 必须先于 {0} 代入解析。
+        // 调换顺序会让玩家可控的函数参数解析任意占位符。
         var text = KetherHandler.parseInline(content, sender)
         if (sender is Player && dynamic) {
             text = text.setPlaceholders(sender)

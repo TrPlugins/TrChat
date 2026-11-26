@@ -16,6 +16,7 @@ class Head(content: String, condition: Condition?) : Text(content.split(':')[0],
     val hat = (content.split(':').getOrNull(1) ?: "true").cbool
 
     override fun process(sender: CommandSender, vararg vars: String): ComponentText {
+        // 安全约束（issue #398）：PAPI 解析必须先于 {0} 代入，勿调换下方顺序。
         var text = KetherHandler.parseInline(content, sender)
         if (sender is Player && dynamic) {
             text = text.setPlaceholders(sender)

@@ -119,6 +119,8 @@ sealed interface Style {
     companion object {
 
         fun Style.applyTo(component: ComponentText, sender: CommandSender, vararg vars: String) {
+            // 安全约束（issue #398，2.0.2 起）：先 setPlaceholders，最后才 replaceWithOrder。
+            // 玩家可控文本绝不能先代入再被 PAPI 解析。
             val content = when (this) {
                 is Font -> {
                     contents.firstOrNull { it.second.pass(sender) }?.first
