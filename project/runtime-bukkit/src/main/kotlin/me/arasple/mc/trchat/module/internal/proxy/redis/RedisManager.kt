@@ -2,6 +2,7 @@ package me.arasple.mc.trchat.module.internal.proxy.redis
 
 import me.arasple.mc.trchat.api.impl.BukkitProxyManager
 import me.arasple.mc.trchat.module.conf.file.Settings
+import me.arasple.mc.trchat.util.proxy.ProxyCodec
 import taboolib.common.LifeCycle
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
@@ -43,7 +44,9 @@ object RedisManager {
     fun init(connection: SingleRedisConnection) {
         connection.subscribe(channel) {
             val message = get<TrRedisMessage>(ignoreConstructor = true)
-            BukkitProxyManager.processor?.execute(message.data)
+            ProxyCodec.fromArray(message.data)?.let { packet ->
+                BukkitProxyManager.processor?.execute(packet)
+            }
         }
     }
 

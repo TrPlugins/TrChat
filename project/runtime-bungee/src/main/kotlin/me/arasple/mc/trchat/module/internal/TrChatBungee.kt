@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.internal
 
+import me.arasple.mc.trchat.util.proxy.GlobalMutePacket
 import me.arasple.mc.trchat.api.impl.BungeeProxyManager
 import net.md_5.bungee.api.ProxyServer
 import taboolib.common.platform.Platform
@@ -34,7 +35,7 @@ object TrChatBungee : Plugin() {
                     listOf("on", "off")
                 }
                 execute<ProxyCommandSender> { _, _, argument ->
-                    BungeeProxyManager.sendMessageToAll("GlobalMute", argument)
+                    BungeeProxyManager.sendPacketToAll(GlobalMutePacket(argument))
                 }
             }
         }

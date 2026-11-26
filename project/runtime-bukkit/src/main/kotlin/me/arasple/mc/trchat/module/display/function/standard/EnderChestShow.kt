@@ -1,5 +1,7 @@
 package me.arasple.mc.trchat.module.display.function.standard
 
+import me.arasple.mc.trchat.util.proxy.ForwardPacket
+import me.arasple.mc.trchat.util.proxy.ShowPacket
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import me.arasple.mc.trchat.api.impl.BukkitProxyManager
@@ -76,14 +78,9 @@ object EnderChestShow : Function("ENDERCHEST") {
 
     override fun parseVariable(sender: Player, arg: String): ComponentText? {
         return computeAndCache(sender).let {
-            BukkitProxyManager.sendMessage(sender, arrayOf(
-                "ForwardMessage",
-                "EnderChestShow",
-                MinecraftVersion.minecraftVersion,
-                sender.name,
-                it.first,
-                it.second)
-            )
+            BukkitProxyManager.sendPacket(sender, ForwardPacket(ShowPacket(
+                "EnderChestShow", MinecraftVersion.minecraftVersion, sender.name, it.first, it.second
+            )))
             sender.getComponentFromLang("Function-EnderChest-Show-Format", sender.name, it.first)
         }
     }

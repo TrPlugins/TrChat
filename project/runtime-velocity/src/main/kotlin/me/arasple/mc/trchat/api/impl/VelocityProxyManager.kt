@@ -8,7 +8,10 @@ import com.velocitypowered.api.proxy.server.RegisteredServer
 import me.arasple.mc.trchat.api.ProxyMessageManager
 import me.arasple.mc.trchat.module.internal.TrChatVelocity.plugin
 import me.arasple.mc.trchat.util.print
+import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.UpdateAllNamesPacket
 import me.arasple.mc.trchat.util.proxy.buildMessage
+import me.arasple.mc.trchat.util.proxy.buildPacket
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformFactory
 import taboolib.common.platform.PlatformSide
@@ -84,17 +87,53 @@ object VelocityProxyManager : ProxyMessageManager {
         }
     }
 
+    override fun sendPacket(recipient: Any, packet: ProxyPacket): Future<*> {
+        if (recipient !is ChannelMessageSink) {
+            return CompletableFuture.completedFuture(false)
+        }
+        return executor.submit {
+            try {
+                for (bytes in buildPacket(packet)) {
+                    if (!recipient.sendPluginMessage(outgoing, bytes)) {
+                        warning("Failed to send proxy trchat message!")
+                        warning(packet.type)
+                    }
+                }
+            } catch (e: IOException) {
+                e.print("Failed to send proxy trchat message!")
+            }
+        }
+    }
+
+    fun sendPacketToAll(packet: ProxyPacket, predicate: (RegisteredServer) -> Boolean = { true }): Future<*> {
+        val recipients = plugin.server.allServers.filter { v -> v.playersConnected.isNotEmpty() && predicate(v) }
+        return executor.submit {
+            try {
+                for (bytes in buildPacket(packet)) {
+                    recipients.forEach { v ->
+                        if (!v.sendPluginMessage(outgoing, bytes)) {
+                            warning("Failed to send proxy trchat message!")
+                            warning(packet.type)
+                            warning(v.serverInfo)
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                e.print("Failed to send proxy trchat message!")
+            }
+        }
+    }
+
     @Schedule(period = 1200L)
     @Synchronized
     override fun updateAllNames() {
         refreshNamesFromProxy()
         val flat = allNames.values.toList().flatten()
-        sendMessageToAll(
-            "UpdateAllNames",
-            flat.joinToString(",") { it.first },
-            flat.joinToString(",") { it.second },
-            flat.joinToString(",") { it.third },
-        )
+        sendPacketToAll(UpdateAllNamesPacket(
+            names = flat.joinToString(",") { it.first },
+            displayNames = flat.joinToString(",") { it.second },
+            uuids = flat.joinToString(",") { it.third }
+        ))
     }
 
     @Synchronized

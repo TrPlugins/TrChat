@@ -46,6 +46,13 @@ public class Message {
     }
 
     /**
+     * 将重组后的字段解析为类型化消息，兼容旧格式。
+     */
+    public ProxyPacket buildPacket() {
+        return ProxyCodec.fromArray(build());
+    }
+
+    /**
      * 所有数据包是否接收完成
      */
     public boolean isCompleted() {

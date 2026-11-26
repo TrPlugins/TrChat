@@ -8,7 +8,11 @@ import com.velocitypowered.api.proxy.ServerConnection
 import me.arasple.mc.trchat.api.impl.VelocityProxyManager
 import me.arasple.mc.trchat.module.internal.TrChatVelocity.plugin
 import me.arasple.mc.trchat.util.print
-import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
+import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
+import me.arasple.mc.trchat.util.proxy.ForwardPacket
+import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.SendLangPacket
+import me.arasple.mc.trchat.util.proxy.UpdateNamesPacket
 import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
 import me.arasple.mc.trchat.util.proxy.common.MessageReader
 import me.arasple.mc.trchat.util.toUUID
@@ -45,8 +49,7 @@ object ListenerVelocityTransfer {
         try {
             val message = MessageReader.read(e.data)
             if (message.isCompleted) {
-                val data = message.build()
-                execute(data, source)
+                message.buildPacket()?.let { execute(it, source) }
             }
         } catch (ex: IOException) {
             ex.print("Error occurred while reading plugin message.")
@@ -74,55 +77,45 @@ object ListenerVelocityTransfer {
         }
     }
 
-    private fun execute(data: Array<String>, connection: ServerConnection) {
-        when (data[0]) {
-            "ForwardMessage" -> {
-                VelocityProxyManager.sendMessageToAll(*data)
-            }
-            "BroadcastRaw" -> {
-                val uuid = data[1]
-                val raw = data[2]
-                val perm = data[3]
-                val doubleTransfer = data[4].toBoolean()
-                val ports = data[5].takeIf { it != "" }?.split(";")?.map { it.toInt() }
-                val fallback = data.getOrElse(6) { "" }
-                val senderName = data.getOrElse(7) { "" }
-                val mentioned = data.getOrElse(8) { "" }.takeIf { it.isNotEmpty() }?.split(",")?.toSet() ?: emptySet()
-                val message = kotlin.runCatching { GsonComponentSerializer.gson().deserialize(raw) }
-                    .getOrElse { LegacyComponentSerializer.legacySection().deserialize(fallback) }
+    private fun execute(packet: ProxyPacket, connection: ServerConnection) {
+        when (packet) {
+            is ForwardPacket -> VelocityProxyManager.sendPacketToAll(packet)
+            is BroadcastRawPacket -> {
+                val message = kotlin.runCatching { GsonComponentSerializer.gson().deserialize(packet.raw) }
+                    .getOrElse { LegacyComponentSerializer.legacySection().deserialize(packet.fallback) }
                 plugin.server.consoleCommandSource.sendMessage(message)
 
-                if (doubleTransfer) {
-                    VelocityProxyManager.sendMessageToAll(*data) {
-                        ports == null || it.serverInfo.address.port in ports
+                if (packet.doubleTransfer) {
+                    VelocityProxyManager.sendPacketToAll(packet) {
+                        packet.ports.isEmpty() || it.serverInfo.address.port in packet.ports
                     }
                 } else {
                     plugin.server.allServers.forEach { server ->
-                        if (ports == null || server.serverInfo.address.port in ports) {
+                        if (packet.ports.isEmpty() || server.serverInfo.address.port in packet.ports) {
                             val ownPort = server.serverInfo.address.port.toString()
                             val receivers = server.playersConnected.filter { receiver ->
-                                canReceiveBroadcast(
-                                    data, perm, ownPort,
-                                    data.getOrElse(12) { DEFAULT_SERVER_PERMISSION_PREFIX }
-                                ) { node -> receiver.hasPermission(node) }
+                                canReceiveBroadcast(packet, ownPort) { node -> receiver.hasPermission(node) }
                             }
                             receivers.forEach {
-                                it.sendIdentifiedMessage(Identity.identity(uuid.toUUID()), message)
+                                it.sendIdentifiedMessage(Identity.identity(packet.uuid.toUUID()), message)
                             }
-                            if (mentioned.isNotEmpty() && senderName.isNotEmpty()) {
-                                receivers.filter { it.username in mentioned }.forEach {
-                                    VelocityProxyManager.sendMessage(server, "SendLang", it.username, "Function-Mention-Notify", senderName)
+                            if (packet.mentioned.isNotEmpty() && packet.senderName.isNotEmpty()) {
+                                receivers.filter { it.username in packet.mentioned }.forEach {
+                                    VelocityProxyManager.sendPacket(
+                                        server,
+                                        SendLangPacket(it.username, "Function-Mention-Notify", listOf(packet.senderName))
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-            "UpdateNames" -> {
-                val port = data[1].toIntOrNull() ?: connection.serverInfo.address.port
-                val names = data[2].split(",")
-                val displayNames = data[3].split(",")
-                val uuids = data[4].split(",")
+            is UpdateNamesPacket -> {
+                val port = packet.port.toIntOrNull() ?: connection.serverInfo.address.port
+                val names = packet.names.split(",")
+                val displayNames = packet.displayNames.split(",")
+                val uuids = packet.uuids.split(",")
                 val updated = names.mapIndexed { index, name ->
                     Triple(name, displayNames[index], uuids[index])
                 }
@@ -130,6 +123,7 @@ object ListenerVelocityTransfer {
                     VelocityProxyManager.updateAllNames()
                 }
             }
+            else -> Unit
         }
     }
 

@@ -8,7 +8,13 @@ import me.arasple.mc.trchat.module.internal.hook.isVanished
 import me.arasple.mc.trchat.module.internal.proxy.BukkitProxyProcessor
 import me.arasple.mc.trchat.module.internal.proxy.redis.RedisManager
 import me.arasple.mc.trchat.util.parseString
+import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
+import me.arasple.mc.trchat.util.proxy.ForwardPacket
+import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.SendLangPacket
+import me.arasple.mc.trchat.util.proxy.SendPrivateRawPacket
+import me.arasple.mc.trchat.util.proxy.UpdateNamesPacket
 import net.md_5.bungee.api.ChatColor
 import org.bukkit.Bukkit
 import org.bukkit.plugin.messaging.PluginMessageRecipient
@@ -154,11 +160,18 @@ object BukkitProxyManager : ClientMessageManager {
 
 
 
+    override fun sendPacket(recipient: Any?, packet: ProxyPacket): Future<*> {
+        if (processor == null || recipient !is PluginMessageRecipient) {
+            return CompletableFuture.completedFuture(false)
+        }
+        return processor!!.sendPacket(recipient, executor, packet)
+    }
+
     fun sendProxyLang(recipient: Any?, target: String, node: String, vararg args: String) {
         if (processor == null || Bukkit.getPlayerExact(target) != null) {
             getProxyPlayer(target)?.sendLang(node, *args)
         } else {
-            sendMessage(recipient, arrayOf("ForwardMessage", "SendLang", target, node, *args))
+            sendPacket(recipient, ForwardPacket(SendLangPacket(target, node, args.toList())))
         }
     }
 
@@ -177,34 +190,38 @@ object BukkitProxyManager : ClientMessageManager {
         enforceServerPermission: Boolean = false,
         permissionPrefix: String = DEFAULT_SERVER_PERMISSION_PREFIX
     ) {
-        sendMessage(recipient, arrayOf(
-            "BroadcastRaw",
-            uuid.parseString(),
-            component.toRawMessage(),
-            listenPerm,
-            doubleTransfer.toString(),
-            ports.joinToString(";"),
-            fallback,
-            senderName,
-            mentioned,
-            sourceName,
-            sourcePort,
-            enforceServerPermission.toString(),
-            permissionPrefix)
-        )
+        sendPacket(recipient, BroadcastRawPacket(
+            uuid = uuid.parseString(),
+            raw = component.toRawMessage(),
+            listenPerm = listenPerm,
+            doubleTransfer = doubleTransfer,
+            ports = ports,
+            fallback = fallback,
+            senderName = senderName,
+            mentioned = mentioned.split(",").filter { it.isNotEmpty() },
+            sourceName = sourceName,
+            sourcePort = sourcePort,
+            enforceServerPermission = enforceServerPermission,
+            permissionPrefix = permissionPrefix
+        ))
     }
 
     fun sendPrivateRaw(recipient: Any?, to: String, from: String, component: ComponentText, msgComponent: ComponentText? = null, fallback: String = component.toLegacyText()) {
-        sendMessage(recipient, arrayOf("ForwardMessage", "SendPrivateRaw", to, from, component.toRawMessage(), fallback, msgComponent?.toRawMessage() ?: ""))
+        sendPacket(recipient, ForwardPacket(SendPrivateRawPacket(
+            to = to,
+            from = from,
+            raw = component.toRawMessage(),
+            fallback = fallback,
+            msgComponent = msgComponent?.toRawMessage() ?: ""
+        )))
     }
 
     fun updateNames() {
-        sendMessage(onlinePlayers.lastOrNull(), arrayOf(
-            "UpdateNames",
-            port.toString(),
-            onlinePlayers.joinToString(",") { it.name },
-            onlinePlayers.joinToString(",") { ChatColor.stripColor(it.displayName)?.ifEmpty { "#" } ?: "#" },
-            onlinePlayers.joinToString(",") { it.uniqueId.parseString() }
+        sendPacket(onlinePlayers.lastOrNull(), UpdateNamesPacket(
+            port = port.toString(),
+            names = onlinePlayers.joinToString(",") { it.name },
+            displayNames = onlinePlayers.joinToString(",") { ChatColor.stripColor(it.displayName)?.ifEmpty { "#" } ?: "#" },
+            uuids = onlinePlayers.joinToString(",") { it.uniqueId.parseString() }
         ))
     }
 

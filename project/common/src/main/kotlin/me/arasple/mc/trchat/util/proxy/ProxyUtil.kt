@@ -4,10 +4,19 @@ import me.arasple.mc.trchat.util.parseString
 import me.arasple.mc.trchat.util.proxy.common.MessageBuilder
 import java.util.*
 
+fun buildPacket(packet: ProxyPacket): List<ByteArray> {
+    return MessageBuilder.create(arrayOf(UUID.randomUUID().parseString(), ProxyCodec.encode(packet)))
+}
+
+@Deprecated("Use buildPacket(ProxyPacket) instead", ReplaceWith("buildPacket(packet)"))
 fun buildMessage(vararg messages: String): List<ByteArray> {
     val source: Array<String> = Array(messages.size) { messages[it] }
-    val payload = ProxyCodec.fromLegacyArray(source)?.let { arrayOf(ProxyCodec.encode(it)) } ?: source
-    return MessageBuilder.create(arrayOf(UUID.randomUUID().parseString(), *payload))
+    val packet = ProxyCodec.fromArray(source)
+    return if (packet != null) {
+        buildPacket(packet)
+    } else {
+        MessageBuilder.create(arrayOf(UUID.randomUUID().parseString(), *source))
+    }
 }
 
 const val DEFAULT_SERVER_PERMISSION_PREFIX = "trchat.server."
@@ -51,4 +60,22 @@ fun canReceiveBroadcast(
     }
     val source = sourceName.ifEmpty { sourcePort }
     return source.isNotEmpty() && hasPermission(serverPermissionNode(permissionPrefix, source))
+}
+
+fun canReceiveBroadcast(
+    packet: BroadcastRawPacket,
+    ownPort: String,
+    hasPermission: (String) -> Boolean
+): Boolean {
+    if (packet.listenPerm.isNotEmpty() && !hasPermission(packet.listenPerm)) {
+        return false
+    }
+    if (!packet.enforceServerPermission) {
+        return true
+    }
+    if (packet.sourcePort.isNotEmpty() && packet.sourcePort == ownPort) {
+        return true
+    }
+    val source = packet.sourceName.ifEmpty { packet.sourcePort }
+    return source.isNotEmpty() && hasPermission(serverPermissionNode(packet.permissionPrefix, source))
 }

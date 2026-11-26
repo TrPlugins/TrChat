@@ -10,8 +10,18 @@ import me.arasple.mc.trchat.module.internal.command.main.CommandReply
 import me.arasple.mc.trchat.module.internal.proxy.redis.RedisManager
 import me.arasple.mc.trchat.module.internal.proxy.redis.TrRedisMessage
 import me.arasple.mc.trchat.util.print
-import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
+import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
+import me.arasple.mc.trchat.util.proxy.ForwardPacket
+import me.arasple.mc.trchat.util.proxy.GlobalMutePacket
+import me.arasple.mc.trchat.util.proxy.ProxyCodec
+import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.SendLangPacket
+import me.arasple.mc.trchat.util.proxy.SendPrivateRawPacket
+import me.arasple.mc.trchat.util.proxy.ShowPacket
+import me.arasple.mc.trchat.util.proxy.UpdateAllNamesPacket
+import me.arasple.mc.trchat.util.proxy.UpdateNamesPacket
 import me.arasple.mc.trchat.util.proxy.buildMessage
+import me.arasple.mc.trchat.util.proxy.buildPacket
 import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
 import me.arasple.mc.trchat.util.proxy.common.MessageReader
 import me.arasple.mc.trchat.util.sendComponent
@@ -59,124 +69,107 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
         data: Array<String>
     ): Future<*>
 
-    fun execute(data: Array<String>) {
-        when (data[0]) {
-            "ForwardMessage" -> {
-                execute(data.drop(1).toTypedArray())
-            }
-            "SendLang" -> {
-                val to = data[1]
-                val node = data[2]
-                val args = subList(data.toList(), 3).toTypedArray()
+    fun sendPacket(
+        recipient: PluginMessageRecipient,
+        executor: ExecutorService,
+        packet: ProxyPacket
+    ): Future<*>
 
+    fun execute(data: Array<String>) {
+        ProxyCodec.fromArray(data)?.let(::execute)
+    }
+
+    fun execute(packet: ProxyPacket) {
+        when (packet) {
+            is ForwardPacket -> execute(packet.child)
+            is SendLangPacket -> {
                 try {
-                    getProxyPlayer(to)?.sendLang(node, *args)
+                    getProxyPlayer(packet.target)?.sendLang(packet.node, *packet.args.toTypedArray())
                 } catch (_: IllegalStateException) {
                 }
             }
-            "SendPrivateRaw" -> {
-                val to = data[1]
-                val from = data[2]
-                val raw = data[3]
-                val fallback = data.getOrElse(4) { "" }
-                val message = kotlin.runCatching { Components.parseRaw(raw) }.getOrElse { Components.text(fallback) }
-
-                if (from.isNotEmpty()) {
-                    CommandReply.lastMessageFrom[to] = from
+            is SendPrivateRawPacket -> {
+                val message = kotlin.runCatching { Components.parseRaw(packet.raw) }
+                    .getOrElse { Components.text(packet.fallback) }
+                if (packet.from.isNotEmpty()) {
+                    CommandReply.lastMessageFrom[packet.to] = packet.from
                 }
-                getProxyPlayer(to)?.sendComponent(null, message)
-
-                val rawMsgComponent = data.getOrNull(5)?.takeIf { it.isNotEmpty() } ?: return
-                val msgComponent = kotlin.runCatching { Components.parseRaw(rawMsgComponent) }.getOrNull() ?: return
-                PrivateChannel.sendSpy(from, to, msgComponent)
+                getProxyPlayer(packet.to)?.sendComponent(null, message)
+                if (packet.msgComponent.isEmpty()) return
+                val msgComponent = kotlin.runCatching { Components.parseRaw(packet.msgComponent) }.getOrNull() ?: return
+                PrivateChannel.sendSpy(packet.from, packet.to, msgComponent)
             }
-            "BroadcastRaw" -> {
-                val uuid = data[1].toUUID()
-                val raw = data[2]
-                val perm = data[3]
-                val ports = data[5].takeIf { it != "" }?.split(";")?.map { it.toInt() }
-                val fallback = data.getOrElse(6) { "" }
-                val senderName = data.getOrElse(7) { "" }
-                val mentioned = data.getOrElse(8) { "" }.takeIf { it.isNotEmpty() }?.split(",")?.toSet() ?: emptySet()
-                val message = kotlin.runCatching { Components.parseRaw(raw) }.getOrElse { Components.text(fallback) }
-
-                if (ports == null || BukkitProxyManager.port in ports) {
+            is BroadcastRawPacket -> {
+                val message = kotlin.runCatching { Components.parseRaw(packet.raw) }
+                    .getOrElse { Components.text(packet.fallback) }
+                if (packet.ports.isEmpty() || BukkitProxyManager.port in packet.ports) {
                     val receivers = onlinePlayers.filter { player ->
-                        canReceiveBroadcast(
-                            data, perm, BukkitProxyManager.port.toString(),
-                            data.getOrElse(12) { DEFAULT_SERVER_PERMISSION_PREFIX }
-                        ) { node -> player.hasPermission(node) }
+                        canReceiveBroadcast(packet, BukkitProxyManager.port.toString()) { node -> player.hasPermission(node) }
                     }
-                    receivers.forEach { it.sendComponent(uuid, message) }
-                    if (mentioned.isNotEmpty() && senderName.isNotEmpty()) {
-                        receivers.filter { it.name in mentioned }.forEach {
-                            getProxyPlayer(it.name)?.sendLang("Function-Mention-Notify", senderName)
+                    receivers.forEach { it.sendComponent(packet.uuid.toUUID(), message) }
+                    if (packet.mentioned.isNotEmpty() && packet.senderName.isNotEmpty()) {
+                        receivers.filter { it.name in packet.mentioned }.forEach {
+                            getProxyPlayer(it.name)?.sendLang("Function-Mention-Notify", packet.senderName)
                         }
                     }
                     if (this is RedisSide) {
-                        console().sendComponent(uuid, message)
+                        console().sendComponent(packet.uuid.toUUID(), message)
                     }
                 }
             }
-            "UpdateAllNames" -> {
-                val names = data[1].takeIf { it != "" }?.split(",") ?: return
-                val displayNames = data[2].split(",")
-                val uuids = data[3].split(",")
+            is UpdateAllNamesPacket -> {
+                val names = packet.names.takeIf { it.isNotEmpty() }?.split(",") ?: return
+                val displayNames = packet.displayNames.split(",")
+                val uuids = packet.uuids.split(",")
                 BukkitProxyManager.allPlayerNames = names.mapIndexed { index, name ->
                     Triple(name, displayNames[index].takeIf { it != "#" }, uuids[index].toUUID())
                 }
             }
-            "GlobalMute" -> {
-                when (data[1]) {
+            is GlobalMutePacket -> {
+                when (packet.state) {
                     "on" -> TrChatBukkit.isGlobalMuting = true
                     "off" -> TrChatBukkit.isGlobalMuting = false
                 }
             }
-            "ItemShow" -> {
-//                if (data[1] > MinecraftVersion.minecraftVersion) return
-                val name = data[2]
-                val sha1 = data[3]
-                if (ItemShow.cacheInventory.getIfPresent(sha1) == null) {
-                    val inventory = try {
-                        data[4].decodeBase64().deserializeToInventory(
-                            createNoClickChest(3, console().asLangText("Function-Item-Show-Title", name))
-                        )
-                    } catch (_: Throwable) {
-                        return
+            is ShowPacket -> when (packet.type) {
+                "ItemShow" -> {
+                    if (ItemShow.cacheInventory.getIfPresent(packet.sha1) == null) {
+                        val inventory = try {
+                            packet.base64.decodeBase64().deserializeToInventory(
+                                createNoClickChest(3, console().asLangText("Function-Item-Show-Title", packet.name))
+                            )
+                        } catch (_: Throwable) {
+                            return
+                        }
+                        ItemShow.cacheInventory.put(packet.sha1, inventory)
                     }
-                    ItemShow.cacheInventory.put(sha1, inventory)
+                }
+                "InventoryShow" -> {
+                    if (InventoryShow.cache.getIfPresent(packet.sha1) == null) {
+                        val inventory = try {
+                            packet.base64.decodeBase64().deserializeToInventory(
+                                createNoClickChest(6, console().asLangText("Function-Inventory-Show-Title", packet.name))
+                            )
+                        } catch (_: Throwable) {
+                            return
+                        }
+                        InventoryShow.cache.put(packet.sha1, inventory)
+                    }
+                }
+                "EnderChestShow" -> {
+                    if (EnderChestShow.cache.getIfPresent(packet.sha1) == null) {
+                        val inventory = try {
+                            packet.base64.decodeBase64().deserializeToInventory(
+                                createNoClickChest(3, console().asLangText("Function-EnderChest-Show-Title", packet.name))
+                            )
+                        } catch (_: Throwable) {
+                            return
+                        }
+                        EnderChestShow.cache.put(packet.sha1, inventory)
+                    }
                 }
             }
-            "InventoryShow" -> {
-//                if (data[1] > MinecraftVersion.minecraftVersion) return
-                val name = data[2]
-                val sha1 = data[3]
-                if (InventoryShow.cache.getIfPresent(sha1) == null) {
-                    val inventory = try {
-                        data[4].decodeBase64().deserializeToInventory(
-                            createNoClickChest(6, console().asLangText("Function-Inventory-Show-Title", name))
-                        )
-                    } catch (_: Throwable) {
-                        return
-                    }
-                    InventoryShow.cache.put(sha1, inventory)
-                }
-            }
-            "EnderChestShow" -> {
-//                if (data[1] > MinecraftVersion.minecraftVersion) return
-                val name = data[2]
-                val sha1 = data[3]
-                if (EnderChestShow.cache.getIfPresent(sha1) == null) {
-                    val inventory = try {
-                        data[4].decodeBase64().deserializeToInventory(
-                            createNoClickChest(3, console().asLangText("Function-EnderChest-Show-Title", name))
-                        )
-                    } catch (_: Throwable) {
-                        return
-                    }
-                    EnderChestShow.cache.put(sha1, inventory)
-                }
-            }
+            is UpdateNamesPacket -> Unit
         }
     }
 
@@ -206,12 +199,28 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
             }
         }
 
+        override fun sendPacket(
+            recipient: PluginMessageRecipient,
+            executor: ExecutorService,
+            packet: ProxyPacket
+        ): Future<*> {
+            return executor.submit {
+                try {
+                    for (bytes in buildPacket(packet)) {
+                        recipient.sendPluginMessage(bukkitPlugin, TRCHAT_CHANNEL, bytes)
+                    }
+                } catch (e: IOException) {
+                    e.print("Failed to send proxy trchat message!")
+                }
+            }
+        }
+
         override fun onPluginMessageReceived(channel: String, player: Player, message: ByteArray) {
             if (channel == TRCHAT_CHANNEL) {
                 try {
                     val data = MessageReader.read(message)
                     if (data.isCompleted) {
-                        execute(data.build())
+                        data.buildPacket()?.let(::execute)
                     }
                 } catch (e: IOException) {
                     e.print("Failed to read proxy trchat message!")
@@ -247,12 +256,28 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
             }
         }
 
+        override fun sendPacket(
+            recipient: PluginMessageRecipient,
+            executor: ExecutorService,
+            packet: ProxyPacket
+        ): Future<*> {
+            return executor.submit {
+                try {
+                    for (bytes in buildPacket(packet)) {
+                        recipient.sendPluginMessage(bukkitPlugin, TRCHAT_OUTGOING, bytes)
+                    }
+                } catch (e: IOException) {
+                    e.print("Failed to send proxy trchat message!")
+                }
+            }
+        }
+
         override fun onPluginMessageReceived(channel: String, player: Player, message: ByteArray) {
             if (channel == TRCHAT_INCOMING) {
                 try {
                     val data = MessageReader.read(message)
                     if (data.isCompleted) {
-                        execute(data.build())
+                        data.buildPacket()?.let(::execute)
                     }
                 } catch (e: IOException) {
                     e.print("Failed to read proxy trchat message!")
@@ -265,19 +290,18 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
 
         val allNames = ConcurrentHashMap<String, List<Triple<String, String?, UUID>>>()
 
-        override fun execute(data: Array<String>) {
-            when (data[0]) {
-                "UpdateNames" -> {
-                    val port = data[1]
-                    val names = data[2].split(",")
-                    val displayNames = data[3].split(",")
-                    val uuids = data[4].split(",")
-                    allNames[port] = names.mapIndexed { index, name ->
+        override fun execute(packet: ProxyPacket) {
+            when (packet) {
+                is UpdateNamesPacket -> {
+                    val names = packet.names.split(",")
+                    val displayNames = packet.displayNames.split(",")
+                    val uuids = packet.uuids.split(",")
+                    allNames[packet.port] = names.mapIndexed { index, name ->
                         Triple(name, displayNames[index].takeIf { it != "#" }, uuids[index].toUUID())
                     }
                     BukkitProxyManager.allPlayerNames = allNames.values.flatten()
                 }
-                else -> super.execute(data)
+                else -> super.execute(packet)
             }
         }
 
@@ -288,6 +312,16 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
         ): Future<*> {
             return executor.submit {
                 RedisManager.sendMessage(TrRedisMessage(data))
+            }
+        }
+
+        override fun sendPacket(
+            recipient: PluginMessageRecipient,
+            executor: ExecutorService,
+            packet: ProxyPacket
+        ): Future<*> {
+            return executor.submit {
+                RedisManager.sendMessage(TrRedisMessage(arrayOf(ProxyCodec.encode(packet))))
             }
         }
     }

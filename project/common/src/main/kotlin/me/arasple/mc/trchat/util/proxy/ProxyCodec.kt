@@ -155,6 +155,17 @@ object ProxyCodec {
         }
     }
 
+    /**
+     * 解码传输层给出的字段数组：新版是单元素信封，旧版是位置参数数组。
+     */
+    @JvmStatic
+    fun fromArray(fields: Array<String>): ProxyPacket? {
+        if (fields.size == 1 && fields[0].startsWith("{")) {
+            return decode(fields[0])
+        }
+        return fromLegacyArray(fields)
+    }
+
     @JvmStatic
     fun fromLegacyArray(fields: Array<String>): ProxyPacket? {
         if (fields.isEmpty()) return null

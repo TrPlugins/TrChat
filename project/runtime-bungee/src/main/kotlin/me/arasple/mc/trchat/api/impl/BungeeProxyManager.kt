@@ -4,7 +4,10 @@ import com.google.common.util.concurrent.ThreadFactoryBuilder
 import me.arasple.mc.trchat.api.ProxyMessageManager
 import me.arasple.mc.trchat.module.internal.TrChatBungee
 import me.arasple.mc.trchat.util.print
+import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.UpdateAllNamesPacket
 import me.arasple.mc.trchat.util.proxy.buildMessage
+import me.arasple.mc.trchat.util.proxy.buildPacket
 import net.md_5.bungee.api.ProxyServer
 import net.md_5.bungee.api.config.ServerInfo
 import taboolib.common.platform.Platform
@@ -65,17 +68,46 @@ object BungeeProxyManager : ProxyMessageManager {
         }
     }
 
+    override fun sendPacket(recipient: Any, packet: ProxyPacket): Future<*> {
+        if (recipient !is ServerInfo) {
+            return CompletableFuture.completedFuture(false)
+        }
+        return executor.submit {
+            try {
+                for (bytes in buildPacket(packet)) {
+                    recipient.sendData(TrChatBungee.TRCHAT_CHANNEL, bytes)
+                }
+            } catch (e: IOException) {
+                e.print("Failed to send proxy trchat message!")
+            }
+        }
+    }
+
+    fun sendPacketToAll(packet: ProxyPacket, predicate: (ServerInfo) -> Boolean = { true }): Future<*> {
+        val recipients = server<ProxyServer>().servers.filter { (_, v) -> v.players.isNotEmpty() && predicate(v) }
+        return executor.submit {
+            try {
+                for (bytes in buildPacket(packet)) {
+                    recipients.forEach { (_, v) ->
+                        v.sendData(TrChatBungee.TRCHAT_CHANNEL, bytes)
+                    }
+                }
+            } catch (e: IOException) {
+                e.print("Failed to send proxy trchat message!")
+            }
+        }
+    }
+
     @Schedule(period = 1200L)
     @Synchronized
     override fun updateAllNames() {
         refreshNamesFromProxy()
         val flat = allNames.values.toList().flatten()
-        sendMessageToAll(
-            "UpdateAllNames",
-            flat.joinToString(",") { it.first },
-            flat.joinToString(",") { it.second },
-            flat.joinToString(",") { it.third },
-        )
+        sendPacketToAll(UpdateAllNamesPacket(
+            names = flat.joinToString(",") { it.first },
+            displayNames = flat.joinToString(",") { it.second },
+            uuids = flat.joinToString(",") { it.third }
+        ))
     }
 
     @Synchronized

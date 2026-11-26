@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.internal
 
+import me.arasple.mc.trchat.util.proxy.GlobalMutePacket
 import me.arasple.mc.trchat.api.impl.VelocityProxyManager
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -46,7 +47,7 @@ object TrChatVelocity : Plugin() {
                 }
                 execute<ProxyCommandSender> { sender, _, argument ->
                     if (!sender.hasPermission("trchatv.muteallservers")) return@execute
-                    VelocityProxyManager.sendMessageToAll("GlobalMute", argument)
+                    VelocityProxyManager.sendPacketToAll(GlobalMutePacket(argument))
                 }
             }
         }

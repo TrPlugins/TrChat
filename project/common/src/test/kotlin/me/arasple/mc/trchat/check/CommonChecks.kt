@@ -2,9 +2,11 @@ package me.arasple.mc.trchat.check
 
 import me.arasple.mc.trchat.module.internal.filter.Filter
 import me.arasple.mc.trchat.util.parseString
+import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
 import me.arasple.mc.trchat.util.proxy.ProxyCodec
 import me.arasple.mc.trchat.util.proxy.buildMessage
+import me.arasple.mc.trchat.util.proxy.buildPacket
 import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
 import me.arasple.mc.trchat.util.proxy.common.Message
 import me.arasple.mc.trchat.util.proxy.common.MessageBuilder
@@ -130,6 +132,14 @@ fun main() {
     check("reassembled fields", original.toList(), reassemble(singlePackets).build().toList())
     val encodedPackets = buildMessage(*original).map { String(it, StandardCharsets.UTF_8) }
     check("envelope roundtrip via buildMessage", original.toList(), reassemble(encodedPackets).build().toList())
+    val typedPackets = buildPacket(packet).map { String(it, StandardCharsets.UTF_8) }
+    val typedBroadcast = reassemble(typedPackets).buildPacket() as? BroadcastRawPacket
+    check("typed end to end", original.toList(), typedBroadcast?.let { ProxyCodec.toLegacyArray(it).toList() })
+    check("typed listen permission", "perm", typedBroadcast?.listenPerm)
+    check(
+        "typed source permission", true,
+        typedBroadcast?.let { canReceiveBroadcast(it, "30002") { node -> node == "perm" || node == "trchat.server.survival" } }
+    )
 
     val unknown = arrayOf("UnknownType", "payload")
     check("unknown type passthrough", unknown.toList(), reassemble(splitPackets(unknown)).build().toList())

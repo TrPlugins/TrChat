@@ -1,5 +1,7 @@
 package me.arasple.mc.trchat.module.display.function.standard
 
+import me.arasple.mc.trchat.util.proxy.ForwardPacket
+import me.arasple.mc.trchat.util.proxy.ShowPacket
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import me.arasple.mc.trchat.api.event.TrChatItemShowEvent
@@ -128,14 +130,9 @@ object ItemShow : Function("ITEM") {
         return cacheComponent.get(newItem) {
             if (ui) {
                 val sha1 = computeAndCache(sender, item).let {
-                    BukkitProxyManager.sendMessage(sender, arrayOf(
-                        "ForwardMessage",
-                        "ItemShow",
-                        MinecraftVersion.minecraftVersion,
-                        sender.name,
-                        it.first,
-                        it.second)
-                    )
+                    BukkitProxyManager.sendPacket(sender, ForwardPacket(ShowPacket(
+                        "ItemShow", MinecraftVersion.minecraftVersion, sender.name, it.first, it.second
+                    )))
                     it.first
                 }
                 sender.getComponentFromLang("Function-Item-Show-Format-With-Hopper", newItem.amount, sha1) { type, i, part, proxySender ->
