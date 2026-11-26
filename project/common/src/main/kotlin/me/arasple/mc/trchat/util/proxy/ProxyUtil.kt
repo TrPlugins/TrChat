@@ -5,7 +5,9 @@ import me.arasple.mc.trchat.util.proxy.common.MessageBuilder
 import java.util.*
 
 fun buildMessage(vararg messages: String): List<ByteArray> {
-    return MessageBuilder.create(arrayOf(UUID.randomUUID().parseString(), *messages))
+    val source: Array<String> = Array(messages.size) { messages[it] }
+    val payload = ProxyCodec.fromLegacyArray(source)?.let { arrayOf(ProxyCodec.encode(it)) } ?: source
+    return MessageBuilder.create(arrayOf(UUID.randomUUID().parseString(), *payload))
 }
 
 const val DEFAULT_SERVER_PERMISSION_PREFIX = "trchat.server."

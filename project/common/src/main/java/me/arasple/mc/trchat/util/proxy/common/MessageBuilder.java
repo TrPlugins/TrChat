@@ -28,24 +28,24 @@ public class MessageBuilder {
      * @param message 源数据
      */
     public static List<byte[]> create(String[] message) {
+        if (message == null || message.length == 0) {
+            throw new IllegalArgumentException("Message must not be empty");
+        }
         List<byte[]> messages = Lists.newArrayList();
         JsonArray array = new JsonArray();
         for (int i = 1; i < message.length; i++) {
             array.add(new JsonPrimitive(message[i]));
         }
         String source = ByteUtils.serialize(array.toString());
-        int times = (int) Math.ceil(source.length() / (double) MESSAGE_LENGTH);
+        int times = Math.max(1, (source.length() + MESSAGE_LENGTH - 1) / MESSAGE_LENGTH);
         for (int i = 0; i < times; i++) {
             JsonObject json = new JsonObject();
             json.addProperty("uid", message[0]);
             json.addProperty("index", i + 1);
             json.addProperty("total", times);
-            if (source.length() < MESSAGE_LENGTH) {
-                json.addProperty("data", source);
-            } else {
-                json.addProperty("data", source.substring(0, source.length() - (source.length() - MESSAGE_LENGTH)));
-                source = source.substring(MESSAGE_LENGTH);
-            }
+            int from = i * MESSAGE_LENGTH;
+            int to = Math.min(from + MESSAGE_LENGTH, source.length());
+            json.addProperty("data", source.substring(from, to));
             messages.add(json.toString().getBytes(StandardCharsets.UTF_8));
         }
         return messages;
