@@ -1,6 +1,7 @@
 package me.arasple.mc.trchat.module.conf.file
 
 import me.arasple.mc.trchat.module.internal.service.Updater
+import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
 import taboolib.common.LifeCycle
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
@@ -31,6 +32,28 @@ object Settings {
 
     @ConfigNode("Channel.Default", "settings.yml")
     var defaultChannel = "Normal"
+        private set
+
+    /**
+     * 本服名称，用于跨服消息的来源标识。
+     * 留空时使用 server-port 作为来源标识。
+     */
+    @ConfigNode("Options.Server-Name", "settings.yml")
+    var serverName = ""
+        private set
+
+    /**
+     * 是否要求玩家拥有 <Server-Permission-Prefix><来源> 权限才能接收其他子服的消息。
+     */
+    @ConfigNode("Options.Receive-Server-Permission", "settings.yml")
+    var receiveServerPermission = false
+        private set
+
+    /**
+     * 来源子服权限前缀，默认 trchat.server.。前后端通过消息同步，无需各端单独配置。
+     */
+    @ConfigNode("Options.Server-Permission-Prefix", "settings.yml")
+    var serverPermissionPrefix = DEFAULT_SERVER_PERMISSION_PREFIX
         private set
 
     @ConfigNode("Chat.Cooldown", "settings.yml")

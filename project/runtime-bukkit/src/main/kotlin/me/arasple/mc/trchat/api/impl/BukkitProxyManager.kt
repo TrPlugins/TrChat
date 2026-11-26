@@ -8,6 +8,7 @@ import me.arasple.mc.trchat.module.internal.hook.isVanished
 import me.arasple.mc.trchat.module.internal.proxy.BukkitProxyProcessor
 import me.arasple.mc.trchat.module.internal.proxy.redis.RedisManager
 import me.arasple.mc.trchat.util.parseString
+import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
 import net.md_5.bungee.api.ChatColor
 import org.bukkit.Bukkit
 import org.bukkit.plugin.messaging.PluginMessageRecipient
@@ -170,7 +171,11 @@ object BukkitProxyManager : ClientMessageManager {
         ports: List<Int> = emptyList(),
         fallback: String = component.toLegacyText(),
         senderName: String = "",
-        mentioned: String = ""
+        mentioned: String = "",
+        sourceName: String = "",
+        sourcePort: String = port.toString(),
+        enforceServerPermission: Boolean = false,
+        permissionPrefix: String = DEFAULT_SERVER_PERMISSION_PREFIX
     ) {
         sendMessage(recipient, arrayOf(
             "BroadcastRaw",
@@ -181,7 +186,11 @@ object BukkitProxyManager : ClientMessageManager {
             ports.joinToString(";"),
             fallback,
             senderName,
-            mentioned)
+            mentioned,
+            sourceName,
+            sourcePort,
+            enforceServerPermission.toString(),
+            permissionPrefix)
         )
     }
 

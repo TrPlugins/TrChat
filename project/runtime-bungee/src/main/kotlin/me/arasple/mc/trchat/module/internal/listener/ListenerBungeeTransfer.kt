@@ -4,6 +4,8 @@ import me.arasple.mc.trchat.api.impl.BungeeComponentManager
 import me.arasple.mc.trchat.api.impl.BungeeProxyManager
 import me.arasple.mc.trchat.module.internal.TrChatBungee
 import me.arasple.mc.trchat.util.print
+import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
+import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
 import me.arasple.mc.trchat.util.proxy.common.MessageReader
 import net.md_5.bungee.api.ProxyServer
 import net.md_5.bungee.api.connection.Connection
@@ -94,7 +96,13 @@ object ListenerBungeeTransfer {
                 } else {
                     server<ProxyServer>().servers.forEach { (_, v) ->
                         if (ports == null || v.address.port in ports) {
-                            val receivers = v.players.filter { perm == "" || it.hasPermission(perm) }
+                            val ownPort = v.address.port.toString()
+                            val receivers = v.players.filter { receiver ->
+                                canReceiveBroadcast(
+                                    data, perm, ownPort,
+                                    data.getOrElse(12) { DEFAULT_SERVER_PERMISSION_PREFIX }
+                                ) { node -> receiver.hasPermission(node) }
+                            }
                             receivers.forEach {
                                 BungeeComponentManager.sendComponent(it, message, uuid)
                             }

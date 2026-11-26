@@ -10,7 +10,9 @@ import me.arasple.mc.trchat.module.internal.command.main.CommandReply
 import me.arasple.mc.trchat.module.internal.proxy.redis.RedisManager
 import me.arasple.mc.trchat.module.internal.proxy.redis.TrRedisMessage
 import me.arasple.mc.trchat.util.print
+import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
 import me.arasple.mc.trchat.util.proxy.buildMessage
+import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
 import me.arasple.mc.trchat.util.proxy.common.MessageReader
 import me.arasple.mc.trchat.util.sendComponent
 import me.arasple.mc.trchat.util.toUUID
@@ -99,7 +101,12 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                 val message = kotlin.runCatching { Components.parseRaw(raw) }.getOrElse { Components.text(fallback) }
 
                 if (ports == null || BukkitProxyManager.port in ports) {
-                    val receivers = onlinePlayers.filter { perm == "" || it.hasPermission(perm) }
+                    val receivers = onlinePlayers.filter { player ->
+                        canReceiveBroadcast(
+                            data, perm, BukkitProxyManager.port.toString(),
+                            data.getOrElse(12) { DEFAULT_SERVER_PERMISSION_PREFIX }
+                        ) { node -> player.hasPermission(node) }
+                    }
                     receivers.forEach { it.sendComponent(uuid, message) }
                     if (mentioned.isNotEmpty() && senderName.isNotEmpty()) {
                         receivers.filter { it.name in mentioned }.forEach {

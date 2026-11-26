@@ -124,7 +124,11 @@ open class Channel(
                 component,
                 settings.listenPermission,
                 settings.doubleTransfer,
-                settings.ports
+                settings.ports,
+                sourceName = Settings.serverName,
+                sourcePort = BukkitProxyManager.port.toString(),
+                enforceServerPermission = Settings.receiveServerPermission,
+                permissionPrefix = Settings.serverPermissionPrefix
             )
         } else {
             listeners.forEach { getProxyPlayer(it)?.sendComponent(null, component) }

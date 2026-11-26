@@ -12,6 +12,12 @@ Options:
   Use-Packets: true
   Disabled-Commands: []
   Disabled-Worlds: []
+  # 本服名称，作为跨服消息来源标识；留空则使用 server-port
+  Server-Name: ''
+  # 开启后，接收其他子服消息需要 <Server-Permission-Prefix><来源名称或端口> 权限
+  Receive-Server-Permission: false
+  # 来源子服权限前缀，可自定义，例如 trchat.server.
+  Server-Permission-Prefix: 'trchat.server.'
 
 Channel:
   Default: 'Normal'

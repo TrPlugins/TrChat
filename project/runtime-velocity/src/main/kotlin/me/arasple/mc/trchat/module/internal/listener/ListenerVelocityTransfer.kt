@@ -8,6 +8,8 @@ import com.velocitypowered.api.proxy.ServerConnection
 import me.arasple.mc.trchat.api.impl.VelocityProxyManager
 import me.arasple.mc.trchat.module.internal.TrChatVelocity.plugin
 import me.arasple.mc.trchat.util.print
+import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
+import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
 import me.arasple.mc.trchat.util.proxy.common.MessageReader
 import me.arasple.mc.trchat.util.toUUID
 import net.kyori.adventure.audience.Audience
@@ -97,7 +99,13 @@ object ListenerVelocityTransfer {
                 } else {
                     plugin.server.allServers.forEach { server ->
                         if (ports == null || server.serverInfo.address.port in ports) {
-                            val receivers = server.playersConnected.filter { perm == "" || it.hasPermission(perm) }
+                            val ownPort = server.serverInfo.address.port.toString()
+                            val receivers = server.playersConnected.filter { receiver ->
+                                canReceiveBroadcast(
+                                    data, perm, ownPort,
+                                    data.getOrElse(12) { DEFAULT_SERVER_PERMISSION_PREFIX }
+                                ) { node -> receiver.hasPermission(node) }
+                            }
                             receivers.forEach {
                                 it.sendIdentifiedMessage(Identity.identity(uuid.toUUID()), message)
                             }
