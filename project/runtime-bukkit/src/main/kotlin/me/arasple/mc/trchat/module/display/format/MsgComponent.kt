@@ -66,14 +66,15 @@ class MsgComponent(
     fun createComponent(sender: CommandSender, msg: String, disabledFunctions: List<String>): ComponentText {
         if (msg.isBlank()) return Components.empty()
         val component = Components.empty()
-        // IA 字体表情占位符必须在函数/变量处理之前替换玩家消息本身。
-        // 仅在频道模板上调用 replaceFontImages 无法覆盖 {0} 代入的玩家输入。
-        var message = hookItemsAdder.replaceFontImages(msg, sender as? Player).replace("{{", "\\{{")
+        // 注意：IA 字体表情替换必须放在颜色处理之后。
+        // IA 替换表情时会记录「当前颜色」并在表情后恢复它；如果在默认颜色之前替换，
+        // IA 找不到颜色上下文就会回退成白色，导致表情之后的文本变白 (#225)。
+        var message = msg.replace("{{", "\\{{")
 
         // 非玩家 不处理functions
         if (sender !is Player) {
             val defaultColor = defaultColor[0].first
-            return toTextComponent(sender, defaultColor.colored(sender, message))
+            return toTextComponent(sender, hookItemsAdder.replaceFontImages(defaultColor.colored(sender, message), null))
         }
 
         // 创建{{xxx:xxx}}
@@ -102,10 +103,12 @@ class MsgComponent(
             val text = if (specialCharsPrefix.isNotEmpty() && coloredText.hasSpecialChars(SpecialChars.specialChars))
                 coloredText.wrapSpecialChars(specialCharsPrefix, channelColor, SpecialChars.specialChars)
             else coloredText
+            // 颜色确定之后再替换 IA 表情，IA 才能把表情之后的文本恢复成当前颜色 (#225)。
+            val withFontImages = hookItemsAdder.replaceFontImages(text, sender)
             val part = if (sender is Player && sender.hasPermission(MINIMESSAGE_PERMISSION)) {
-                applyStyle(sender, text.parseChatMiniMessage(), text)
+                applyStyle(sender, withFontImages.parseChatMiniMessage(), withFontImages)
             } else {
-                toTextComponent(sender, text)
+                toTextComponent(sender, withFontImages)
             }
             component.append(part)
         }
