@@ -18,10 +18,14 @@ class ChannelEvents(
 
     fun process(sender: Player, component: ComponentText): ComponentText? {
         process ?: return component
-        return when (val result = process.eval(sender, "message" to component.toPlainText())) {
+        val plain = component.toPlainText()
+        return when (val result = process.eval(sender, "message" to plain)) {
             null -> component
             is Boolean -> component.takeIf { result }
-            is String -> Components.text(result)
+            // 脚本可以直接返回组件，避免经过字符串重建丢掉自定义字体、表情等样式 (#483)
+            is ComponentText -> result
+            // 脚本只是做判断、原样返回文本时保留原组件，重建会丢失字体
+            is String -> if (result == plain) component else Components.text(result)
             else -> component
         }
     }

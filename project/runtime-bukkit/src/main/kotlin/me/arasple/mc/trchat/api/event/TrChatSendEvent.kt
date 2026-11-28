@@ -26,6 +26,9 @@ class TrChatSendEvent(
     fun getMessage() = component.toLegacyText()
 
     fun setMessage(message: String) {
+        // 文本没变就保留原组件：重建会丢掉自定义字体与表情 (#483)。
+        // 需要完整保留样式时请直接修改 component。
+        if (message == getMessage()) return
         component = Components.text(message)
     }
 
