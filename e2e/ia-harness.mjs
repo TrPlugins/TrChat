@@ -8,6 +8,8 @@ import { Client, startPaperServer } from '@bkm016/calcite';
 import { GUEST_NAME, OP_NAME, VERSION, placeholderApiJar, pluginJar, sleep, waitForChat } from './harness.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// 客户端聊天组件探针（npm run build:probe 生成）；不存在时不加载，不影响其它用例。
+const probeJar = join(root, 'e2e', 'probe', 'trchat-probe.jar');
 const PROTOCOLLIB_VERSION = 'dev-build';
 const PROTOCOLLIB_URL = `https://github.com/dmulloy2/ProtocolLib/releases/download/${PROTOCOLLIB_VERSION}/ProtocolLib.jar`;
 const USER_AGENT = 'trchat-e2e/1.0.0 (https://github.com/TrPlugins/TrChat)';
@@ -61,6 +63,10 @@ async function writeConfigs(dir, itemsAdderJar) {
   await mkdir(join(pluginData, 'channels'), { recursive: true });
   await mkdir(join(pluginData, 'data'), { recursive: true });
 
+  // TabooLib 包内的 env.properties 写死了 debug=false，会覆盖 -Dtaboolib.debug；
+  // 但服务端根目录的 env.properties 会覆盖包内默认值，用它打开组件快照输出。
+  await writeFile(join(dir, 'env.properties'), 'debug=true\n');
+
   const sourceSettings = join(root, 'project', 'runtime-bukkit', 'src', 'main', 'resources', 'settings.yml');
   const settings = await readFile(sourceSettings, 'utf8');
   await writeFile(join(pluginData, 'settings.yml'), settings
@@ -98,6 +104,8 @@ export class TrChatIAWorld {
     this.startupLines = [];
     // 默认按「是 OP」处理，只有确认 ops.json 中不含 guest 才置 false，避免测试静默假通过。
     this.guestIsOp = true;
+    // 服务端视角的组件样式快照：TrChat 在 debug 模式会输出 `Component to send: <json>`。
+    this.componentSnapshots = [];
   }
 
   async start() {
@@ -126,6 +134,7 @@ export class TrChatIAWorld {
         this.startupLines.push(line);
         if (this.startupLines.length > 300) this.startupLines.shift();
         if (process.env.TRCHAT_E2E_VERBOSE) console.log('[server] ' + line);
+        this.captureComponent(line);
         if (/Enabling TrChat(?:\s|$)/i.test(line)) this.enabled.trchat = true;
         if (/Enabling ItemsAdder(?:\s|$)/i.test(line)) this.enabled.itemsadder = true;
         if (/Enabling ProtocolLib(?:\s|$)/i.test(line)) this.enabled.protocollib = true;
@@ -137,8 +146,9 @@ export class TrChatIAWorld {
     // 校验 #477 的前置条件：guest 不能是 OP，否则会自动拥有 trchat.color.*。
     const ops = JSON.parse(await readFile(join(dir, 'ops.json'), 'utf8'));
     this.guestIsOp = ops.some((op) => op.name === GUEST_NAME);
-    this.operator = new Client({ name: OP_NAME, version: VERSION, server: this.server.address, render: 'off', reconnect: false, account: { type: 'offline', username: OP_NAME } });
-    this.guest = new Client({ name: GUEST_NAME, version: VERSION, server: this.server.address, render: 'off', reconnect: false, account: { type: 'offline', username: GUEST_NAME } });
+    const extensions = existsSync(probeJar) ? [probeJar] : [];
+    this.operator = new Client({ name: OP_NAME, version: VERSION, server: this.server.address, render: 'off', reconnect: false, extensions, account: { type: 'offline', username: OP_NAME } });
+    this.guest = new Client({ name: GUEST_NAME, version: VERSION, server: this.server.address, render: 'off', reconnect: false, extensions, account: { type: 'offline', username: GUEST_NAME } });
     await this.operator.start();
     await this.guest.start();
 
@@ -146,6 +156,32 @@ export class TrChatIAWorld {
       await this.stop();
       throw new Error('TrChat / ItemsAdder / ProtocolLib 未能全部启用：\n' + this.startupErrors.join('\n') + '\n' + this.startupLines.join('\n'));
     }
+  }
+
+  /**
+   * 捕获 TrChat 的 `[DEBUG] Component to send: <json>` 输出，作为服务端组件样式快照。
+   * 仅在 JAVA_TOOL_OPTIONS 注入了 -Dtaboolib.debug=true 时才会出现。
+   */
+  captureComponent(line) {
+    const match = /Component to send: (\{.*\})\s*$/.exec(line);
+    if (!match) return;
+    try {
+      this.componentSnapshots.push({ time: Date.now(), component: JSON.parse(match[1]) });
+      if (this.componentSnapshots.length > 200) this.componentSnapshots.shift();
+    } catch {
+      // 控制台可能截断超长 JSON，忽略无法解析的行。
+    }
+  }
+
+  /** 从最近的快照开始，查找包含指定文本标记的组件。 */
+  findComponent(marker) {
+    for (let index = this.componentSnapshots.length - 1; index >= 0; index--) {
+      const entry = this.componentSnapshots[index];
+      if (JSON.stringify(entry.component).includes(marker)) {
+        return entry.component;
+      }
+    }
+    return null;
   }
 
   componentErrors() {
@@ -162,6 +198,41 @@ export class TrChatIAWorld {
       await Promise.race([this.server.stop(), sleep(30000)]).catch(() => undefined);
     }
   }
+}
+
+/**
+ * 按渲染顺序展开组件树为 [{ text, color }]，颜色沿父节点继承。
+ * 同时兼容 Adventure / Bungee 的 `extra` 结构。
+ */
+export function flattenComponent(component, inherited = {}) {
+  if (!component || typeof component !== 'object') return [];
+  const style = { ...inherited };
+  if (typeof component.color === 'string' && component.color.length > 0) {
+    style.color = component.color;
+  }
+  const nodes = [];
+  if (typeof component.text === 'string' && component.text.length > 0) {
+    nodes.push({ text: component.text, color: style.color });
+  }
+  for (const child of component.extra ?? []) {
+    nodes.push(...flattenComponent(child, style));
+  }
+  return nodes;
+}
+
+/** 返回标记之后文本的有效颜色；找不到时返回 null。 */
+export function colorAfter(component, marker) {
+  const nodes = flattenComponent(component);
+  const index = nodes.findIndex((node) => node.text.includes(marker));
+  if (index < 0) return null;
+  const node = nodes[index];
+  const offset = node.text.indexOf(marker) + marker.length;
+  // 标记后面还有文本时仍处于同一节点内，颜色取该节点（#225 里 reset 会把节点拆开）。
+  if (node.text.slice(offset).trim().length > 0) {
+    return node.color ?? null;
+  }
+  const next = nodes.slice(index + 1).find((item) => item.text.trim().length > 0);
+  return next?.color ?? null;
 }
 
 export { waitForChat };

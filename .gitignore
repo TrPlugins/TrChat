@@ -8,3 +8,5 @@ e2e/.cache/
 e2e/.server-*/
 e2e/.proxy-*/
 e2e/.ia-*/
+e2e/probe/out/
+e2e/probe/trchat-probe.jar

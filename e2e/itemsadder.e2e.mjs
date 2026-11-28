@@ -2,7 +2,7 @@
 // IA 是闭源付费插件，jar 不入库；用 TRCHAT_IA_JAR 或工作区根目录的 ItemsAdder_4.0.18.jar 提供。
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { TrChatIAWorld, waitForChat } from './ia-harness.mjs';
+import { TrChatIAWorld, colorAfter, waitForChat } from './ia-harness.mjs';
 
 const world = new TrChatIAWorld();
 const marker = (kind) => 'trchat-ia-' + kind + '-' + Array.from({ length: 12 }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
@@ -59,4 +59,36 @@ test('管理员发送相同内容的行为与普通玩家一致', async () => {
   console.log('[管理员 IA 消息]', JSON.stringify(line.message));
   assert.ok(line.message.includes(text), line.message);
   assert.equal(world.componentErrors().length, 0, world.componentErrors().join('\n'));
+});
+
+// 组件样式快照（服务端视角）：验证 debug 输出可被解析为组件树，并用它断言颜色。
+test('服务端组件快照可捕获最终组件与颜色继承', async () => {
+  const text = marker('snapshot');
+  const since = world.guest.lastSeq;
+  await world.operator.command('e2e-normal &cRED ' + text + ' AFTER');
+  await waitForChat(world.guest, since, (message) => message.includes(text), '访客收到快照测试消息');
+
+  const component = world.findComponent(text);
+  assert.ok(component, '应捕获到含标记的组件快照');
+  console.log('[组件快照]', JSON.stringify(component));
+  const color = colorAfter(component, text);
+  console.log('[快照颜色]', color);
+  assert.equal(color, 'red', '标记之后的文本应继承红色');
+});
+
+// 客户端探针（B 路线）：验证客户端实际收到的组件颜色，与服务端快照相互印证。
+test('客户端探针可读取聊天组件颜色', async () => {
+  const text = marker('client');
+  const since = world.guest.lastSeq;
+  await world.operator.command('e2e-normal &cRED ' + text + ' AFTER');
+  await waitForChat(world.guest, since, (message) => message.includes(text), '访客收到客户端快照消息');
+
+  const info = await world.guest.call('trchatprobe.components');
+  const messages = info?.messages ?? [];
+  const target = messages.find((nodes) => nodes.some((node) => node.text.includes(text)));
+  assert.ok(target, '客户端应收到含标记的组件');
+  console.log('[客户端组件]', JSON.stringify(target));
+  const after = target.find((node) => node.text.includes('AFTER'));
+  assert.ok(after, '应能定位标记之后的文本节点');
+  assert.equal(after.color, '#ff5555', '客户端收到的文本应继承红色');
 });
