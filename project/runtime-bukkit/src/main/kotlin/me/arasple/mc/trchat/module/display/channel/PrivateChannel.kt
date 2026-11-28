@@ -72,21 +72,37 @@ class PrivateChannel(
             }
             dynamic("player", optional = true) {
                 suggestion<CommandSender> { sender, _ ->
+                    // 补全列表只能来自本地名单；空的时候顺手催一次，下一次补全就能看到其它子服的人
                     BukkitProxyManager.getPlayerNamesMerged(sender.hasPermission("trchat.bypass.vanish")).toList()
+                        .ifEmpty {
+                            BukkitProxyManager.requestNames()
+                            emptyList()
+                        }
                 }
                 execute<Player> { sender, _, argument ->
-                    sender.session.lastPrivateTo = BukkitProxyManager.getExactName(argument)
-                        ?: return@execute sender.sendLang("Command-Player-Not-Exist")
-                    join(sender, id)
+                    resolveTarget(argument) { target ->
+                        if (target == null) {
+                            return@resolveTarget sender.sendLang("Command-Player-Not-Exist")
+                        }
+                        sender.session.lastPrivateTo = target
+                        join(sender, id)
+                    }
                 }
                 dynamic("message", optional = true) {
                     execute<CommandSender> { sender, ctx, argument ->
                         val channel = channels[id] ?: return@execute
-                        BukkitProxyManager.getExactName(ctx["player"])?.let {
-                            if (sender is Player) sender.session.lastPrivateTo = it
-                            else consolePrivateTo = it
+                        resolveTarget(ctx["player"]) { target ->
+                            if (target == null) {
+                                return@resolveTarget sender.sendLang("Command-Player-Not-Exist")
+                            }
+                            if (sender is Player) {
+                                if (!sender.isOnline) return@resolveTarget
+                                sender.session.lastPrivateTo = target
+                            } else {
+                                consolePrivateTo = target
+                            }
                             channel.execute(sender, argument)
-                        } ?: sender.sendLang("Command-Player-Not-Exist")
+                        }
                     }
                 }
             }
@@ -96,8 +112,18 @@ class PrivateChannel(
         }
     }
 
-    override fun execute(sender: CommandSender, message: String): ChannelExecuteResult {
-        Function.clearMentioned()
+    /**
+     * 解析私聊目标：本地名单里有就直接用，没有就等群组端补一次名单再继续。
+     *
+     * 名单只靠进服 / 退服事件推送，刚开服或刚好丢了一包时会短暂查不到人；
+     * 直接回「玩家不存在」会误伤正在发私聊的玩家 (#419)。
+     */
+    private fun resolveTarget(name: String, callback: (String?) -> Unit) {
+        BukkitProxyManager.lookupName(name)?.let { return callback(it) }
+        BukkitProxyManager.resolveNameLater(name, callback)
+    }
+
+    override fun execute(sender: CommandSender, message: String): ChannelExecuteResult {        Function.clearMentioned()
         if (sender is Player) {
             return execute(sender, message)
         }
@@ -152,6 +178,30 @@ class PrivateChannel(
     }
 
     override fun execute(player: Player, message: ComponentText, toConsole: Boolean): ChannelExecuteResult {
+        val to = player.session.lastPrivateTo
+        if (to.isEmpty()) {
+            player.sendLang("Command-Player-Not-Exist")
+            quit(player, true)
+            return ChannelExecuteResult(failedReason = ChannelExecuteResult.FailReason.NO_RECEIVER)
+        }
+        // 名单可能刚好还没刷新：先等群组端补一次，别直接判定玩家不存在 (#419)
+        if (BukkitProxyManager.lookupName(to) == null) {
+            BukkitProxyManager.resolveNameLater(to) { resolved ->
+                if (!player.isOnline) return@resolveNameLater
+                if (resolved == null) {
+                    player.sendLang("Command-Player-Not-Exist")
+                    quit(player, true)
+                } else {
+                    executeRetried(player, message, toConsole)
+                }
+            }
+            return ChannelExecuteResult(failedReason = ChannelExecuteResult.FailReason.NO_RECEIVER)
+        }
+        return executeRetried(player, message, toConsole)
+    }
+
+    /** 目标已确认在线后真正执行发送；[execute] 重试时也会走到这里 */
+    private fun executeRetried(player: Player, message: ComponentText, toConsole: Boolean): ChannelExecuteResult {
         Function.clearMentioned()
         var plain = message.toPlainText()
         if (!checkLimits(player, plain)) {

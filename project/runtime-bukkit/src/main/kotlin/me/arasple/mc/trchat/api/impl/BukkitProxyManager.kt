@@ -26,6 +26,7 @@ import taboolib.common.platform.PlatformFactory
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.function.console
 import taboolib.common.platform.function.getProxyPlayer
+import taboolib.common.platform.function.submit
 import taboolib.common.platform.function.submitAsync
 import taboolib.common.util.unsafeLazy
 import taboolib.common5.cint
@@ -61,6 +62,10 @@ object BukkitProxyManager : ClientMessageManager {
         }
 
     private var lastNameRequest = 0L
+
+    private val pendingNames = mutableListOf<PendingName>()
+
+    private class PendingName(val name: String, val callback: (String?) -> Unit)
 
     init {
         PlatformFactory.registerAPI<ClientMessageManager>(this)
@@ -140,6 +145,16 @@ object BukkitProxyManager : ClientMessageManager {
     }
 
     override fun getExactName(name: String): String? {
+        val matched = lookupName(name)
+        if (matched == null) {
+            // 名单可能还没同步过来（刚开服 / 对端刚启动 / 上一包丢了），催代理补一次 (#419)
+            requestNames()
+        }
+        return matched
+    }
+
+    /** 只查缓存，不做任何补同步 */
+    fun lookupName(name: String): String? {
         var player = Bukkit.getPlayerExact(name)
         if (player == null) {
             player = Bukkit.getOnlinePlayers().firstOrNull { ChatColor.stripColor(it.displayName) == name }
@@ -147,14 +162,46 @@ object BukkitProxyManager : ClientMessageManager {
         if (player != null && player.isOnline) {
             return player.name
         }
-        val matched = getPlayerNames().entries.firstOrNull {
+        return getPlayerNames().entries.firstOrNull {
             it.key.equals(name, ignoreCase = true) || it.value?.equals(name, ignoreCase = true) == true
         }?.key
-        if (matched == null) {
-            // 名单可能还没同步过来（刚开服 / 对端刚启动 / 上一包丢了），催代理补一次，下次就能查到 (#419)
-            requestNames()
+    }
+
+    /**
+     * 名单里没有这个玩家时，向群组端要一次名单，拿到结果后再回调（主线程）。
+     *
+     * [getExactName] 只会在缓存里查，缓存刚好没刷新时当前这次操作仍然会失败；私聊这类
+     * 「玩家必须存在」的操作走这里，宁可等几十毫秒，也不要给出假的「玩家不存在」(#419)。
+     * 超时后回调 null。
+     */
+    fun resolveNameLater(name: String, callback: (String?) -> Unit) {
+        if (mode == ProxyMode.NONE || processor == null) {
+            callback(null)
+            return
         }
-        return matched
+        val pending = PendingName(name, callback)
+        synchronized(pendingNames) { pendingNames += pending }
+        requestNames(force = true)
+        // 正常情况代理几十毫秒就回包；一秒还没回说明群组端不可用，别让玩家一直等
+        submit(delay = 20) {
+            if (synchronized(pendingNames) { pendingNames.remove(pending) }) {
+                callback(null)
+            }
+        }
+    }
+
+    /** 收到新名单后，把挂起的查询重试一遍；回调统一切回主线程 */
+    fun flushPendingNames() {
+        val snapshot = synchronized(pendingNames) { pendingNames.toList() }
+        if (snapshot.isEmpty()) return
+        submit {
+            snapshot.forEach { pending ->
+                val resolved = lookupName(pending.name) ?: return@forEach
+                if (synchronized(pendingNames) { pendingNames.remove(pending) }) {
+                    pending.callback(resolved)
+                }
+            }
+        }
     }
 
     override fun isPlayerOnline(name: String): Boolean {
@@ -239,13 +286,13 @@ object BukkitProxyManager : ClientMessageManager {
     /**
      * 要求代理重新同步一次跨服玩家名单。
      *
-     * 只在查不到玩家时触发，两秒内最多一次，避免刷屏；代理会顺带刷新自己的索引，
-     * 这样下一次查询就能看到其它子服的玩家 (#419)。
+     * 批量（如 tab 补全、@ 检测）触发的查询走默认的 2 秒限流；玩家主动执行命令时用
+     * [force] 走 200 毫秒的短去抖，保证这一下能立刻拿到新名单 (#419)。
      */
-    fun requestNames() {
+    fun requestNames(force: Boolean = false) {
         if (mode == ProxyMode.NONE || processor == null) return
         val now = System.currentTimeMillis()
-        if (now - lastNameRequest < 2_000L) return
+        if (now - lastNameRequest < if (force) 200L else 2_000L) return
         lastNameRequest = now
         sendPacket(onlinePlayers.firstOrNull(), RequestNamesPacket(port.toString()))
     }

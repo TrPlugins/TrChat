@@ -124,6 +124,8 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                     val uuid = kotlin.runCatching { entry.uuid.toUUID() }.getOrNull() ?: return@mapNotNull null
                     Triple(entry.name, entry.visibleDisplay, uuid)
                 }
+                // 有私聊在等这份名单（缓存过期时的补救）时把结果送回去
+                BukkitProxyManager.flushPendingNames()
             }
             is GlobalMutePacket -> {
                 when (packet.state) {
@@ -300,6 +302,7 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                         Triple(entry.name, entry.visibleDisplay, uuid)
                     }
                     BukkitProxyManager.allPlayerNames = allNames.values.flatten()
+                    BukkitProxyManager.flushPendingNames()
                 }
                 // 别的子服查不到玩家时会要求重新同步，这边把自己的名单再发一遍
                 is RequestNamesPacket -> BukkitProxyManager.updateNames()
