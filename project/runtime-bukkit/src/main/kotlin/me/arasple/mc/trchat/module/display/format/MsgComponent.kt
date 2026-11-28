@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.display.format
 
+import me.arasple.mc.trchat.module.adventure.ComponentRewriter
 import me.arasple.mc.trchat.module.adventure.parseChatMiniMessage
 import me.arasple.mc.trchat.module.conf.file.SpecialChars
 import me.arasple.mc.trchat.module.display.format.obj.Style
@@ -14,9 +15,7 @@ import me.arasple.mc.trchat.util.isDragonCoreHooked
 import me.arasple.mc.trchat.util.pass
 import me.arasple.mc.trchat.util.session
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.TextComponent
-import net.kyori.adventure.text.event.HoverEvent
-import net.kyori.adventure.text.format.TextColor
+import net.kyori.adventure.text.format.Style as AdventureStyle
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import taboolib.common.util.VariableReader
@@ -35,24 +34,11 @@ class MsgComponent(
     val specialCharsColor: String = "&f"
 ) : JsonComponent(style = style) {
 
-    private fun processComponent(sender: CommandSender, msg: Component, disabledFunctions: List<String>, depth: Int = 1): Component {
-        if (msg !is TextComponent) return msg
-        val children = msg.children().map { processComponent(sender, it, disabledFunctions, depth + 1) }
-        var new = createComponent(sender, msg.content(), disabledFunctions).toAdventureObject()
-        val style = new.style().merge(msg.style())
-        new = new.children(new.children() + children).style(style)
-        // https://github.com/TrPlugins/TrChat/issues/511 粗暴的解决方法 (主要是由于不同children的错位，merge无法解决)
-        if (msg.content().isNotBlank() && msg.children().isEmpty()) {
-            val color = msg.style().color()
-            if (color != null) {
-                new = changeColor(new, color)
-            }
-            val hover = msg.style().hoverEvent()
-            if (hover != null) {
-                new = changeHover(new, hover)
-            }
+    private fun processComponent(sender: CommandSender, msg: Component, disabledFunctions: List<String>): Component {
+        // 树的重写规则见 ComponentRewriter：原组件样式优先，颜色按树继承 (#483 / #511)。
+        return ComponentRewriter.rewrite(msg) { content, declared ->
+            createComponent(sender, content, disabledFunctions, declared).toAdventureObject()
         }
-        return new
     }
 
     fun createComponent(sender: CommandSender, msg: ComponentText, disabledFunctions: List<String>): ComponentText {
@@ -63,7 +49,12 @@ class MsgComponent(
         return AdventureComponent(processComponent(sender, component, disabledFunctions))
     }
 
-    fun createComponent(sender: CommandSender, msg: String, disabledFunctions: List<String>): ComponentText {
+    fun createComponent(
+        sender: CommandSender,
+        msg: String,
+        disabledFunctions: List<String>,
+        declared: AdventureStyle = AdventureStyle.empty()
+    ): ComponentText {
         if (msg.isBlank()) return Components.empty()
         val component = Components.empty()
         // IA 字体表情占位符必须在函数/变量处理之前替换玩家消息本身，
@@ -75,11 +66,11 @@ class MsgComponent(
         if (sender !is Player) {
             val defaultColor = defaultColor[0].first
             val (protectedText, tokens) = protectFontImages(message)
-            val colored = defaultColor.colored(sender, protectedText)
+            val colored = defaultColor.colored(sender, protectedText, shouldApplyDefault(defaultColor, declared))
             val restored = hookItemsAdder.restoreFontImageColor(
                 hookItemsAdder.replaceFontImages(restoreFontImages(colored, tokens), null)
             )
-            return toTextComponent(sender, restored)
+            return toTextComponent(sender, declared, restored)
         }
 
         // 创建{{xxx:xxx}}
@@ -88,6 +79,8 @@ class MsgComponent(
         }
 
         val defaultColor = sender.session.getColor(defaultColor.firstOrNull { it.second.pass(sender) }?.first)
+        // 原组件已声明颜色时不注入默认色，只有渐变/彩虹例外 (#511)。
+        val applyDefault = shouldApplyDefault(defaultColor, declared)
 
         val channelColor = defaultColor.color
         val specialCharsPrefix  = if (this.specialCharsEnabled)
@@ -105,7 +98,7 @@ class MsgComponent(
                 continue
             }
             val (protectedText, tokens) = protectFontImages(text1)
-            val coloredText = defaultColor.colored(sender, protectedText)
+            val coloredText = defaultColor.colored(sender, protectedText, applyDefault)
             val text = if (specialCharsPrefix.isNotEmpty() && coloredText.hasSpecialChars(SpecialChars.specialChars))
                 coloredText.wrapSpecialChars(specialCharsPrefix, channelColor, SpecialChars.specialChars)
             else coloredText
@@ -113,30 +106,44 @@ class MsgComponent(
             val withImages = hookItemsAdder.replaceFontImages(restoreFontImages(text, tokens), sender)
             val restored = hookItemsAdder.restoreFontImageColor(withImages)
             val part = if (sender.hasPermission(MINIMESSAGE_PERMISSION)) {
-                applyStyle(sender, restored.parseChatMiniMessage(), restored)
+                applyStyle(sender, restored.parseChatMiniMessage(), declared, restored)
             } else {
-                toTextComponent(sender, restored)
+                toTextComponent(sender, declared, restored)
             }
             component.append(part)
         }
         return component
     }
 
-    private fun applyStyle(sender: CommandSender, component: ComponentText, vararg vars: String): ComponentText {
+    /**
+     * @param declared 原组件树已经声明的样式。已声明的属性不再被频道格式覆盖 (#483 / #511)。
+     */
+    private fun applyStyle(
+        sender: CommandSender,
+        component: ComponentText,
+        declared: AdventureStyle,
+        vararg vars: String
+    ): ComponentText {
         style.forEach {
-            it.applyTo(component, sender, *vars)
+            if (!it.isDeclaredIn(declared)) {
+                it.applyTo(component, sender, *vars)
+            }
         }
         return component
     }
 
     override fun toTextComponent(sender: CommandSender, vararg vars: String): ComponentText {
+        return toTextComponent(sender, AdventureStyle.empty(), *vars)
+    }
+
+    private fun toTextComponent(sender: CommandSender, declared: AdventureStyle, vararg vars: String): ComponentText {
         val message = vars[0]
         val component = if (isDragonCoreHooked) {
             Components.text(message, color = false)
         } else {
             Components.text(message)
         }
-        return applyStyle(sender, component, *vars)
+        return applyStyle(sender, component, declared, *vars)
     }
 
     companion object {
@@ -180,24 +187,26 @@ class MsgComponent(
 
         private val parser = VariableReader()
 
-        private fun changeColor(msg: Component, color: TextColor): Component {
-            val new = if (msg.style().color() != null) {
-                msg.style(msg.style().color(color))
-            } else {
-                msg
-            }
-            val children = new.children().map { changeColor(it, color) }
-            return new.children(children)
+        /**
+         * 是否允许注入频道默认色。
+         *
+         * 原组件（CraftEngine 表情等）已经声明颜色时不再注入，让插件声明的颜色生效 (#511)。
+         * 例外是渐变/彩虹：这类颜色必须逐字符写入，属于管理员显式配置的视觉效果，
+         * 因此仍然应用，避免整条消息在渐变频道里丢色。
+         */
+        private fun shouldApplyDefault(color: CustomColor, declared: AdventureStyle): Boolean {
+            return declared.color() == null || color.type == CustomColor.ColorType.SPECIAL
         }
 
-        private fun changeHover(msg: Component, hover: HoverEvent<*>): Component {
-            val new = if (msg.style().hoverEvent() != null) {
-                msg.style(msg.style().hoverEvent(hover))
-            } else {
-                msg
-            }
-            val children = new.children().map { changeHover(it, hover) }
-            return new.children(children)
+        /** 频道格式里的这项样式，是否已经被原组件声明过。 */
+        private fun Style.isDeclaredIn(declared: AdventureStyle): Boolean = when (this) {
+            is Style.Font -> declared.font() != null
+            is Style.Insertion -> declared.insertion() != null
+            is Style.Hover -> declared.hoverEvent() != null
+            is Style.Click -> declared.clickEvent() != null
+            // 阴影与后续新增的样式类型保持原有行为：由频道配置生效。
+            is Style.Shadow -> false
+            else -> false
         }
     }
 }
