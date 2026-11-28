@@ -96,6 +96,8 @@ export class TrChatIAWorld {
     this.enabled = { trchat: false, itemsadder: false, protocollib: false };
     this.startupErrors = [];
     this.startupLines = [];
+    // 默认按「是 OP」处理，只有确认 ops.json 中不含 guest 才置 false，避免测试静默假通过。
+    this.guestIsOp = true;
   }
 
   async start() {
@@ -114,7 +116,9 @@ export class TrChatIAWorld {
     this.server = await startPaperServer({
       dir,
       version: VERSION,
-      operators: [OP_NAME, GUEST_NAME],
+      // 只有管理员是 OP；guest 必须是普通玩家，否则会自动拥有 trchat.color.*，
+      // 无法复现 #477「普通玩家发不出 IA 表情」的权限条件。
+      operators: [OP_NAME],
       keepWorld: true,
       via: false,
       plugins: [papi, protocolLib, itemsAdder, jar],
@@ -130,6 +134,9 @@ export class TrChatIAWorld {
         }
       },
     });
+    // 校验 #477 的前置条件：guest 不能是 OP，否则会自动拥有 trchat.color.*。
+    const ops = JSON.parse(await readFile(join(dir, 'ops.json'), 'utf8'));
+    this.guestIsOp = ops.some((op) => op.name === GUEST_NAME);
     this.operator = new Client({ name: OP_NAME, version: VERSION, server: this.server.address, render: 'off', reconnect: false, account: { type: 'offline', username: OP_NAME } });
     this.guest = new Client({ name: GUEST_NAME, version: VERSION, server: this.server.address, render: 'off', reconnect: false, account: { type: 'offline', username: GUEST_NAME } });
     await this.operator.start();
