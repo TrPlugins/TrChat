@@ -9,6 +9,7 @@
 - tellsimple 传统色码和 tellmini 渐变标签均被解析，私发正文按目标玩家送达且不会发给非目标客户端。
 - 本地敏感词过滤、聊天过滤器开关对收件人的真实影响、花体 Unicode 敏感词归一化过滤、配置重载后的频道可用性。
 - 跨服套件：Velocity 4.3.1 代理 + 两个 Paper 子服（modern forwarding），三个客户端分别位于 lobby / survival；验证 Global 广播跨服送达、来源子服权限过滤（管理员收到、非管理员被拒）、跨服私聊送达。
+- ItemsAdder 套件（可选）：本地 IA + ProtocolLib + TrChat，验证字体表情占位符消息送达且不产生组件异常。按颜色断言表情后续文本样式需要额外组件快照机制，当前套件不做该断言。
 
 ## 运行
 
@@ -23,6 +24,7 @@
 
     npm run test:single
     npm run test:proxy
+    npm run test:ia
 
 首次运行会下载 Calcite 需要的 Paper、Minecraft 客户端、PlaceholderAPI，以及跨服套件的 Velocity 4.3.1（约 42 MB）和 Java 25；后续使用缓存。单服套件默认共享 e2e/.server-26.2，跨服套件使用 e2e/.proxy-26.2/{lobby,survival,proxy}。每次启动都会重置 TrChat 数据目录并使用隔离的频道配置，保留世界和下载缓存。为避免额外下载 PAPI eCloud 扩展，测试配置关闭 Depend-Expansions 校验和云端词库更新，并配置单个本地敏感词供确定性过滤用例使用；频道格式刻意不含动态占位符。跨服套件使用固定 secret 开启 Velocity modern forwarding，关闭登录限速以便三个客户端并发加入，并把 Global 频道设为 `Double-Transfer: true`，让来源子服权限过滤在子服 Bukkit 权限侧生效。
 
@@ -35,9 +37,11 @@
 | TRCHAT_E2E_DIR | 单服套件目录，必须是 e2e/.server-* 的直接子目录 | e2e/.server-26.2 |
 | TRCHAT_PROXY_E2E_DIR | 跨服套件目录，必须是 e2e/.proxy-* 的直接子目录 | e2e/.proxy-26.2 |
 | TRCHAT_VELOCITY_JAR | 使用已有 Velocity jar | 自动下载 4.3.1 稳定构建 |
+| TRCHAT_IA_JAR | 使用已有 ItemsAdder jar | 工作区根目录 `ItemsAdder_4.0.18.jar` |
+| TRCHAT_PROTOCOLLIB_JAR | 使用已有 ProtocolLib jar | 自动下载 dev-build（IA 4.0.18 要求） |
 | TRCHAT_E2E_VERBOSE | 打印 Paper 与 Velocity 控制台日志 | 未设置 |
 
-`npm run test:smoke` 是单服套件的旧别名。
+`npm run test:smoke` 是单服套件的旧别名。`npm test` 会运行单服与跨服两套；IA 套件文件名不以 `.test.mjs` 结尾，只能通过 `npm run test:ia` 按需运行。ItemsAdder 是闭源付费插件，jar 不入库。
 
 ## JVM 逻辑检查
 

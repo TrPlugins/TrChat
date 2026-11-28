@@ -7,6 +7,7 @@
     "test": "node --test --test-concurrency=1",
     "test:single": "node --test --test-concurrency=1 trchat.e2e.test.mjs",
     "test:proxy": "node --test --test-concurrency=1 trchat.e2e.proxy.test.mjs",
+    "test:ia": "node --test --test-concurrency=1 itemsadder.e2e.mjs",
     "test:smoke": "node --test --test-concurrency=1 trchat.e2e.test.mjs"
   },
   "devDependencies": {

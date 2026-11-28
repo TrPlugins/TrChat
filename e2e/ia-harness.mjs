@@ -1,0 +1,160 @@
+// 可选 E2E：加载本地 ItemsAdder + ProtocolLib，验证 TrChat 与 IA 字体表情共存。
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client, startPaperServer } from '@bkm016/calcite';
+import { GUEST_NAME, OP_NAME, VERSION, placeholderApiJar, pluginJar, sleep, waitForChat } from './harness.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const PROTOCOLLIB_VERSION = 'dev-build';
+const PROTOCOLLIB_URL = `https://github.com/dmulloy2/ProtocolLib/releases/download/${PROTOCOLLIB_VERSION}/ProtocolLib.jar`;
+const USER_AGENT = 'trchat-e2e/1.0.0 (https://github.com/TrPlugins/TrChat)';
+const SMILE_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nJ0AAAAASUVORK5CYII=', 'base64');
+
+async function fetchBuffer(url, timeoutMs = 180_000) {
+  const response = await fetch(url, {
+    headers: { 'User-Agent': USER_AGENT },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!response.ok) throw new Error('下载失败：HTTP ' + response.status + ' (' + url + ')');
+  return Buffer.from(await response.arrayBuffer());
+}
+
+export async function protocolLibJar() {
+  if (process.env.TRCHAT_PROTOCOLLIB_JAR) {
+    const jar = resolve(root, process.env.TRCHAT_PROTOCOLLIB_JAR);
+    if (!existsSync(jar)) throw new Error('TRCHAT_PROTOCOLLIB_JAR 指向的文件不存在：' + jar);
+    return jar;
+  }
+  const cache = join(root, 'e2e', '.cache');
+  const jar = join(cache, `ProtocolLib-${PROTOCOLLIB_VERSION}.jar`);
+  if (existsSync(jar)) return jar;
+  await mkdir(cache, { recursive: true });
+  const bytes = await fetchBuffer(PROTOCOLLIB_URL);
+  if (bytes.length < 1_000_000 || bytes.readUInt32BE(0) !== 0x504b0304) {
+    throw new Error('ProtocolLib 下载内容无效；可用 TRCHAT_PROTOCOLLIB_JAR 指定本地 jar');
+  }
+  const temporary = jar + '.tmp-' + process.pid;
+  await writeFile(temporary, bytes);
+  await rename(temporary, jar);
+  return jar;
+}
+
+export async function itemsAdderJar() {
+  const configured = process.env.TRCHAT_IA_JAR ?? join(root, '..', 'ItemsAdder_4.0.18.jar');
+  const jar = resolve(root, configured);
+  if (!existsSync(jar)) {
+    throw new Error('未找到 ItemsAdder jar：' + jar + '；请设置 TRCHAT_IA_JAR 指向本地文件');
+  }
+  return jar;
+}
+
+async function writeConfigs(dir, itemsAdderJar) {
+  const cachedPaper = join(root, 'e2e', '.server-26.2', 'paper.jar');
+  if (existsSync(cachedPaper)) {
+    await copyFile(cachedPaper, join(dir, 'paper.jar'));
+  }
+  const pluginData = join(dir, 'plugins', 'TrChat');
+  await rm(pluginData, { recursive: true, force: true });
+  await mkdir(join(pluginData, 'channels'), { recursive: true });
+  await mkdir(join(pluginData, 'data'), { recursive: true });
+
+  const sourceSettings = join(root, 'project', 'runtime-bukkit', 'src', 'main', 'resources', 'settings.yml');
+  const settings = await readFile(sourceSettings, 'utf8');
+  await writeFile(join(pluginData, 'settings.yml'), settings
+    .replace('  Check-Update: true', '  Check-Update: false')
+    .replace("  Cooldown: '2.0s'", "  Cooldown: '0s'")
+    .replace("  Depend-Expansions: ['player', 'server']", '  Depend-Expansions: []'));
+  await writeFile(join(pluginData, 'filter.yml'), `Enable:\n  Chat: true\n  Sign: false\n  Anvil: false\nCloud-Thesaurus:\n  Enabled: false\n  Ignored: []\n  Urls: []\nLocal: []\nIgnored-Punctuations: []\nWhiteList: []\nReplacement: '*'\n`);
+  await writeFile(join(pluginData, 'channels', 'Normal.yml'), `Options:\n  Target: ALL\n  Always-Listen: true\n  Proxy: false\nBindings:\n  Command: ['e2e-normal']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&a[E2E] '\n    msg:\n      default-color: '&c'\n      special-char:\n        enabled: false\n`);
+
+  // 不删除 ItemsAdder 目录：其 lib/ 里有后续启动要复用的依赖，且文件数很多。
+  const ia = join(dir, 'plugins', 'ItemsAdder');
+  await mkdir(join(ia, 'contents', 'e2e', 'textures', 'font', 'emoji'), { recursive: true });
+  // 从 jar 读取完整默认配置，只覆盖测试需要的几项，避免最小配置让 IA 跳过内容加载。
+  const defaultConfig = execFileSync('unzip', ['-p', itemsAdderJar, 'config.yml'], {
+    encoding: 'utf8',
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  const iaConfig = defaultConfig
+    .replace('  auto_apply:\n    enabled: true', '  auto_apply:\n    enabled: false')
+    .replace('    before_join: true', '    before_join: false')
+    .replace('  kick-player-on-decline: true', '  kick-player-on-decline: false')
+    .replace('  kick-player-on-fail: true', '  kick-player-on-fail: false');
+  await writeFile(join(ia, 'config.yml'), iaConfig);
+  await writeFile(join(ia, 'contents', 'e2e', 'e2e.yml'), `info:\n  namespace: e2e\nfont_images:\n  smile:\n    permission: 0\n    show_in_gui: true\n    path: font/emoji/smile.png\n    scale_ratio: 9\n    y_position: 8\n`);
+  await writeFile(join(ia, 'contents', 'e2e', 'textures', 'font', 'emoji', 'smile.png'), SMILE_PNG);
+}
+
+export class TrChatIAWorld {
+  constructor() {
+    this.server = null;
+    this.operator = null;
+    this.guest = null;
+    this.enabled = { trchat: false, itemsadder: false, protocollib: false };
+    this.startupErrors = [];
+    this.startupLines = [];
+  }
+
+  async start() {
+    const jar = await pluginJar();
+    const papi = await placeholderApiJar();
+    const protocolLib = await protocolLibJar();
+    const itemsAdder = await itemsAdderJar();
+
+    const e2eRoot = join(root, 'e2e');
+    const dir = resolve(root, 'e2e', '.ia-' + VERSION.replace(/[^a-zA-Z0-9.-]/g, '_'));
+    if (dirname(dir) !== e2eRoot || !basename(dir).startsWith('.ia-')) {
+      throw new Error('IA 测试目录必须是 e2e/.ia-* 子目录，以防误删服务器数据');
+    }
+    await writeConfigs(dir, itemsAdder);
+
+    this.server = await startPaperServer({
+      dir,
+      version: VERSION,
+      operators: [OP_NAME, GUEST_NAME],
+      keepWorld: true,
+      via: false,
+      plugins: [papi, protocolLib, itemsAdder, jar],
+      onLine: (line) => {
+        this.startupLines.push(line);
+        if (this.startupLines.length > 300) this.startupLines.shift();
+        if (process.env.TRCHAT_E2E_VERBOSE) console.log('[server] ' + line);
+        if (/Enabling TrChat(?:\s|$)/i.test(line)) this.enabled.trchat = true;
+        if (/Enabling ItemsAdder(?:\s|$)/i.test(line)) this.enabled.itemsadder = true;
+        if (/Enabling ProtocolLib(?:\s|$)/i.test(line)) this.enabled.protocollib = true;
+        if (/(Could not load plugin.*(TrChat|ItemsAdder|ProtocolLib)|Error occurred while enabling (TrChat|ItemsAdder|ProtocolLib)|Failed to load.*(TrChat|ItemsAdder|ProtocolLib))/i.test(line)) {
+          this.startupErrors.push(line);
+        }
+      },
+    });
+    this.operator = new Client({ name: OP_NAME, version: VERSION, server: this.server.address, render: 'off', reconnect: false, account: { type: 'offline', username: OP_NAME } });
+    this.guest = new Client({ name: GUEST_NAME, version: VERSION, server: this.server.address, render: 'off', reconnect: false, account: { type: 'offline', username: GUEST_NAME } });
+    await this.operator.start();
+    await this.guest.start();
+
+    if (!this.enabled.trchat || !this.enabled.itemsadder || !this.enabled.protocollib || this.startupErrors.length) {
+      await this.stop();
+      throw new Error('TrChat / ItemsAdder / ProtocolLib 未能全部启用：\n' + this.startupErrors.join('\n') + '\n' + this.startupLines.join('\n'));
+    }
+  }
+
+  componentErrors() {
+    return this.startupLines.filter((line) => /(Invalid color name|Got an error translating component|IllegalStateException|JsonParseException)/i.test(line));
+  }
+
+  async stop() {
+    for (const client of [this.guest, this.operator]) {
+      if (!client) continue;
+      // 启动失败时客户端可能没完全进入游戏，避免 stop() 无限等待拖住整套测试。
+      await Promise.race([client.stop(), sleep(8000)]).catch(() => undefined);
+    }
+    if (this.server) {
+      await Promise.race([this.server.stop(), sleep(30000)]).catch(() => undefined);
+    }
+  }
+}
+
+export { waitForChat };
