@@ -37,7 +37,7 @@ export async function pluginJar() {
 }
 
 /** PlaceholderAPI 是 TrChat 的硬依赖；优先使用本地文件，否则缓存 Hangar 官方构件。 */
-async function placeholderApiJar() {
+export async function placeholderApiJar() {
   if (process.env.TRCHAT_PAPI_JAR) {
     const jar = resolve(root, process.env.TRCHAT_PAPI_JAR);
     if (!existsSync(jar)) throw new Error('TRCHAT_PAPI_JAR 指向的文件不存在：' + jar);

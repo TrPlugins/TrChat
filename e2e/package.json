@@ -5,6 +5,8 @@
   "description": "TrChat E2E: Paper 26.2 with Calcite-driven clients",
   "scripts": {
     "test": "node --test --test-concurrency=1",
+    "test:single": "node --test --test-concurrency=1 trchat.e2e.test.mjs",
+    "test:proxy": "node --test --test-concurrency=1 trchat.e2e.proxy.test.mjs",
     "test:smoke": "node --test --test-concurrency=1 trchat.e2e.test.mjs"
   },
   "devDependencies": {
