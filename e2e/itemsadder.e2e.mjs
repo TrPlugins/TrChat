@@ -26,3 +26,14 @@ test('带 IA 表情占位符的聊天消息正常送达且无组件异常', asyn
   assert.ok(line.message.includes(text), line.message);
   assert.equal(world.componentErrors().length, 0, world.componentErrors().join('\n'));
 });
+
+// #420: 重置颜色码与字体表情组合时曾产生 "Invalid color name: reset"。
+test('含重置颜色码与 IA 表情的消息不产生组件异常', async () => {
+  const text = marker('reset');
+  const since = world.guest.lastSeq;
+  await world.operator.command('e2e-normal &r :smile: ' + text);
+  const line = await waitForChat(world.guest, since, (message) => message.includes(text), '访客收到含重置码的消息');
+  console.log('[IA 重置码消息]', JSON.stringify(line.message));
+  assert.ok(line.message.includes(text), line.message);
+  assert.equal(world.componentErrors().length, 0, world.componentErrors().join('\n'));
+});
