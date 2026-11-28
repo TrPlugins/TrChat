@@ -2,7 +2,7 @@
 // IA 是闭源付费插件，jar 不入库；用 TRCHAT_IA_JAR 或工作区根目录的 ItemsAdder_4.0.18.jar 提供。
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { TrChatIAWorld, colorAfter, waitForChat } from './ia-harness.mjs';
+import { TrChatIAWorld, colorAfter, colorOf, waitForChat } from './ia-harness.mjs';
 
 const world = new TrChatIAWorld();
 const marker = (kind) => 'trchat-ia-' + kind + '-' + Array.from({ length: 12 }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
@@ -16,6 +16,7 @@ test('TrChat、ItemsAdder 与 ProtocolLib 同时启用', () => {
   assert.equal(world.enabled.protocollib, true, 'ProtocolLib 已启用');
   assert.equal(world.startupErrors.length, 0, world.startupErrors.join('\n'));
   assert.equal(world.guestIsOp, false, 'guest 必须是非 OP，否则 #477 的权限条件不成立');
+  assert.ok(world.detectedFontImages().includes('smile'), 'IA 应注册测试字体表情 smile，实际：' + world.detectedFontImages().join(','));
 });
 
 test('带 IA 表情占位符的聊天消息正常送达且无组件异常', async () => {
@@ -25,7 +26,52 @@ test('带 IA 表情占位符的聊天消息正常送达且无组件异常', asyn
   const line = await waitForChat(world.guest, since, (message) => message.includes(text), '访客收到含 IA 表情的消息');
   console.log('[IA 表情消息]', JSON.stringify(line.message));
   assert.ok(line.message.includes(text), line.message);
+  assert.equal(line.message.includes(':smile:'), false, 'IA 表情占位符应被替换为字体字符');
   assert.equal(world.componentErrors().length, 0, world.componentErrors().join('\n'));
+});
+
+// #225: 表情之后的文本曾变成默认白色，而不是继承前面设置的颜色。
+// 现在 IA 表情已真正注册（:smile: 会被替换为字体字符），可以复现该场景。
+test('IA 表情之后的文本仍继承前面的颜色', async () => {
+  const text = marker('afteremoji');
+  const since = world.guest.lastSeq;
+  await world.operator.command('e2e-normal &cRED :smile: ' + text);
+  const line = await waitForChat(world.guest, since, (message) => message.includes(text), '访客收到表情颜色测试消息');
+  console.log('[表情后颜色消息]', JSON.stringify(line.message));
+  assert.equal(line.message.includes(':smile:'), false, 'IA 表情应已被替换');
+
+  const component = world.findComponent(text);
+  assert.ok(component, '应捕获到含标记的组件快照');
+  console.log('[#225 服务端组件]', JSON.stringify(component));
+  // 只断言「表情之后的文字」：表情节点自身通常是白色，不影响后面的文字颜色。
+  const serverColor = colorOf(component, text);
+  console.log('[#225 服务端颜色]', serverColor);
+  assert.equal(serverColor, 'red', '服务端组件中，表情之后的文本应继承红色');
+
+  const info = await world.guest.call('trchatprobe.components');
+  const target = (info?.messages ?? []).find((nodes) => nodes.some((node) => node.text.includes(text)));
+  assert.ok(target, '客户端应收到含标记的组件');
+  console.log('[#225 客户端组件]', JSON.stringify(target));
+  const node = target.find((entry) => entry.text.includes(text));
+  assert.equal(node.color, '#ff5555', '客户端组件中，表情之后的文本应继承红色');
+  assert.equal(world.componentErrors().length, 0, world.componentErrors().join('\n'));
+});
+
+// #225 的原始报告场景：普通玩家用频道默认颜色（本套件 Normal 频道默认 &c）发带表情的消息。
+test('普通玩家的表情之后文本保持频道默认颜色', async () => {
+  const text = marker('nopermafter');
+  const since = world.operator.lastSeq;
+  await world.guest.command('e2e-normal :smile: ' + text);
+  const line = await waitForChat(world.operator, since, (message) => message.includes(text), '管理员收到普通玩家的表情消息');
+  console.log('[普通玩家表情消息]', JSON.stringify(line.message));
+  assert.equal(line.message.includes(':smile:'), false, 'IA 表情应已被替换');
+
+  const component = world.findComponent(text);
+  assert.ok(component, '应捕获到含标记的组件快照');
+  console.log('[#225 普通玩家组件]', JSON.stringify(component));
+  const color = colorOf(component, text);
+  console.log('[#225 普通玩家颜色]', color);
+  assert.equal(color, 'red', '表情之后的文本应保持频道默认颜色');
 });
 
 // #420: 重置颜色码与字体表情组合时曾产生 "Invalid color name: reset"。

@@ -1,7 +1,7 @@
 // 可选 E2E：加载本地 ItemsAdder + ProtocolLib，验证 TrChat 与 IA 字体表情共存。
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client, startPaperServer } from '@bkm016/calcite';
@@ -53,6 +53,30 @@ export async function itemsAdderJar() {
   return jar;
 }
 
+/**
+ * ItemsAdder 启动时会从 mc-assets-downloader.lonedev.workers.dev 拉取各版本原版资源，
+ * 拉取失败或未完成时会一直卡在初始化，字体表情内容也就不会注册。
+ *
+ * 缓存目录已解压出 assets-list.txt + assets/minecraft 时，补一个 IA 自己的完成标记
+ * （.complete-shaders-v1），让它走「已下载」分支直接加载内容。
+ * 缓存不完整时不写标记，保持 IA 的原生行为。
+ */
+async function markVanillaAssetsComplete(iaDir) {
+  const cacheRoot = join(iaDir, 'storage', 'cache', 'vanilla_assets');
+  if (!existsSync(cacheRoot)) return;
+  for (const entry of await readdir(cacheRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const versionDir = join(cacheRoot, entry.name);
+    const hasList = existsSync(join(versionDir, 'assets-list.txt'));
+    const hasAssets = existsSync(join(versionDir, 'assets', 'minecraft'));
+    if (!hasList || !hasAssets) continue;
+    const marker = join(versionDir, '.complete-shaders-v1');
+    if (!existsSync(marker)) {
+      await writeFile(marker, '');
+    }
+  }
+}
+
 async function writeConfigs(dir, itemsAdderJar) {
   const cachedPaper = join(root, 'e2e', '.server-26.2', 'paper.jar');
   if (existsSync(cachedPaper)) {
@@ -78,7 +102,16 @@ async function writeConfigs(dir, itemsAdderJar) {
 
   // 不删除 ItemsAdder 目录：其 lib/ 里有后续启动要复用的依赖，且文件数很多。
   const ia = join(dir, 'plugins', 'ItemsAdder');
-  await mkdir(join(ia, 'contents', 'e2e', 'textures', 'font', 'emoji'), { recursive: true });
+  // ItemsAdder 4.x 的内容结构（参考官方 DefaultPack）：
+  //   contents/<命名空间>/configs/*.yml
+  //   contents/<命名空间>/resourcepack/<命名空间>/textures/...
+  // 注意资源包目录是 resourcepack/<命名空间>，不是 resourcepack/assets/<命名空间>。
+  const iaContent = join(ia, 'contents', 'e2e');
+  await rm(join(iaContent, 'e2e.yml'), { force: true });
+  await rm(join(iaContent, 'textures'), { recursive: true, force: true });
+  await rm(join(iaContent, 'resourcepack', 'assets'), { recursive: true, force: true });
+  await mkdir(join(iaContent, 'configs'), { recursive: true });
+  await mkdir(join(iaContent, 'resourcepack', 'e2e', 'textures', 'font', 'emoji'), { recursive: true });
   // 从 jar 读取完整默认配置，只覆盖测试需要的几项，避免最小配置让 IA 跳过内容加载。
   const defaultConfig = execFileSync('unzip', ['-p', itemsAdderJar, 'config.yml'], {
     encoding: 'utf8',
@@ -88,10 +121,15 @@ async function writeConfigs(dir, itemsAdderJar) {
     .replace('  auto_apply:\n    enabled: true', '  auto_apply:\n    enabled: false')
     .replace('    before_join: true', '    before_join: false')
     .replace('  kick-player-on-decline: true', '  kick-player-on-decline: false')
-    .replace('  kick-player-on-fail: true', '  kick-player-on-fail: false');
+    .replace('  kick-player-on-fail: true', '  kick-player-on-fail: false')
+    // 测试不需要压缩音频；FFmpeg 需要联网下载，会拖住启动。
+    .replace('  ffmpeg:\n    enabled: true\n    download: true', '  ffmpeg:\n    enabled: false\n    download: false')
+    // 打开字体表情加载日志，便于确认测试内容是否真的注册成功。
+    .replace('    log-font-images-loading: false', '    log-font-images-loading: true');
   await writeFile(join(ia, 'config.yml'), iaConfig);
-  await writeFile(join(ia, 'contents', 'e2e', 'e2e.yml'), `info:\n  namespace: e2e\nfont_images:\n  smile:\n    permission: 0\n    show_in_gui: true\n    path: font/emoji/smile.png\n    scale_ratio: 9\n    y_position: 8\n`);
-  await writeFile(join(ia, 'contents', 'e2e', 'textures', 'font', 'emoji', 'smile.png'), SMILE_PNG);
+  await markVanillaAssetsComplete(ia);
+  await writeFile(join(iaContent, 'configs', 'fonts.yml'), `info:\n  namespace: e2e\nfont_images:\n  smile:\n    path: font/emoji/smile\n    suggest_in_command: false\n    scale_ratio: 9\n    y_position: 8\n`);
+  await writeFile(join(iaContent, 'resourcepack', 'e2e', 'textures', 'font', 'emoji', 'smile.png'), SMILE_PNG);
 }
 
 export class TrChatIAWorld {
@@ -188,6 +226,13 @@ export class TrChatIAWorld {
     return this.startupLines.filter((line) => /(Invalid color name|Got an error translating component|IllegalStateException|JsonParseException)/i.test(line));
   }
 
+  /** ItemsAdder 实际注册的字体表情名称（依赖 log-font-images-loading: true）。 */
+  detectedFontImages() {
+    return this.startupLines
+      .map((line) => /Detected font image:\s*(\S+)/.exec(line.replace(/\u001b\[[0-9;]*m/g, ''))?.[1])
+      .filter(Boolean);
+  }
+
   async stop() {
     for (const client of [this.guest, this.operator]) {
       if (!client) continue;
@@ -218,6 +263,11 @@ export function flattenComponent(component, inherited = {}) {
     nodes.push(...flattenComponent(child, style));
   }
   return nodes;
+}
+
+/** 返回包含标记的文本节点的有效颜色；找不到时返回 null。 */
+export function colorOf(component, marker) {
+  return flattenComponent(component).find((node) => node.text.includes(marker))?.color ?? null;
 }
 
 /** 返回标记之后文本的有效颜色；找不到时返回 null。 */
