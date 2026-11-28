@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { Client, ensureJava, resolvePaths, startPaperServer } from '@bkm016/calcite';
-import { GUEST_NAME, OP_NAME, VERSION, placeholderApiJar, pluginJar, until } from './harness.mjs';
+import { GUEST_NAME, OP_NAME, VERSION, placeholderApiJar, pluginJar, sleep, until } from './harness.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const STRANGER_NAME = 'TrChatStranger';
@@ -328,6 +328,12 @@ export class TrChatProxyWorld {
       OP_NAME + ' 留在 lobby',
       30_000
     );
+    // 子服 list 里有玩家不代表客户端已完成切服：刚切换的客户端会重建聊天界面，
+    // 此时送达的消息可能被丢弃（跨服广播用例会随机超时）。等客户端进入 in_game 再稳定一下。
+    for (const [name, client] of Object.entries(this.clients)) {
+      await until(() => client.status().phase === 'in_game', name + ' 进入游戏', 30_000);
+    }
+    await sleep(1_500);
   }
 
   #client(name, server) {
