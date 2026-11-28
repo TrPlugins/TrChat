@@ -4,8 +4,10 @@ import com.google.common.util.concurrent.ThreadFactoryBuilder
 import me.arasple.mc.trchat.api.ProxyMessageManager
 import me.arasple.mc.trchat.module.internal.TrChatBungee
 import me.arasple.mc.trchat.util.print
+import me.arasple.mc.trchat.util.proxy.NameEntry
+import me.arasple.mc.trchat.util.proxy.ProxyNameIndex
 import me.arasple.mc.trchat.util.proxy.ProxyPacket
-import me.arasple.mc.trchat.util.proxy.UpdateAllNamesPacket
+import me.arasple.mc.trchat.util.proxy.allNamesPacket
 import me.arasple.mc.trchat.util.proxy.buildMessage
 import me.arasple.mc.trchat.util.proxy.buildPacket
 import net.md_5.bungee.api.ProxyServer
@@ -39,7 +41,7 @@ object BungeeProxyManager : ProxyMessageManager {
         Executors.newFixedThreadPool(8, factory)
     }
 
-    override val allNames = ConcurrentHashMap<Int, List<Triple<String, String, String>>>()
+    override val nameIndex = ProxyNameIndex()
 
     override fun sendMessage(recipient: Any, vararg args: String): Future<*> {
         if (recipient !is ServerInfo) {
@@ -105,33 +107,22 @@ object BungeeProxyManager : ProxyMessageManager {
     @Synchronized
     override fun updateAllNames() {
         refreshNamesFromProxy()
-        val flat = allNames.values.toList().flatten()
-        sendPacketToAll(UpdateAllNamesPacket(
-            names = flat.joinToString(",") { it.first },
-            displayNames = flat.joinToString(",") { it.second },
-            uuids = flat.joinToString(",") { it.third }
-        ))
+        sendPacketToAll(allNamesPacket(nameIndex.flatten()))
     }
 
     @Synchronized
-    fun updateNames(port: Int, names: List<Triple<String, String, String>>): Boolean {
-        if (allNames[port]?.toSet() == names.toSet()) {
-            return false
-        }
-        allNames[port] = names
-        return true
-    }
+    fun updateNames(server: String, entries: List<NameEntry>): Boolean = nameIndex.update(server, entries)
 
     private fun refreshNamesFromProxy() {
-        val displayNames = allNames.values.toList().flatten().associate { it.third to it.second }
-        allNames.clear()
-        server<ProxyServer>().players
-            .mapNotNull { player ->
-                val info = player.server?.info ?: return@mapNotNull null
-                info.address.port to Triple(player.name, displayNames[player.uniqueId.toString()] ?: "#", player.uniqueId.toString())
+        nameIndex.refresh(
+            server<ProxyServer>().players.map { player ->
+                ProxyNameIndex.OnlineName(
+                    name = player.name,
+                    uuid = player.uniqueId.toString(),
+                    server = player.server?.info?.name
+                )
             }
-            .groupBy({ it.first }, { it.second })
-            .forEach { (port, names) -> allNames[port] = names }
+        )
     }
 
 }

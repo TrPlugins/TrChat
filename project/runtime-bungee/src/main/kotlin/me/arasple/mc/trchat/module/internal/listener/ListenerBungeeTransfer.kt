@@ -8,12 +8,14 @@ import me.arasple.mc.trchat.util.print
 import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.ForwardPacket
 import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.RequestNamesPacket
 import me.arasple.mc.trchat.util.proxy.SendLangPacket
 import me.arasple.mc.trchat.util.proxy.UpdateNamesPacket
 import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
 import me.arasple.mc.trchat.util.proxy.common.MessageReader
 import net.md_5.bungee.api.ProxyServer
 import net.md_5.bungee.api.connection.Connection
+import net.md_5.bungee.api.connection.Server
 import net.md_5.bungee.api.event.PlayerDisconnectEvent
 import net.md_5.bungee.api.event.PluginMessageEvent
 import net.md_5.bungee.api.event.PostLoginEvent
@@ -111,17 +113,13 @@ object ListenerBungeeTransfer {
                 }
             }
             is UpdateNamesPacket -> {
-                val port = packet.port.toIntOrNull() ?: connection.address.port
-                val names = packet.names.split(",")
-                val displayNames = packet.displayNames.split(",")
-                val uuids = packet.uuids.split(",")
-                val updated = names.mapIndexed { index, name ->
-                    Triple(name, displayNames[index], uuids[index])
-                }
-                if (BungeeProxyManager.updateNames(port, updated)) {
+                // 同 Velocity 端：名单归属用代理认得的子服名，不信子服自报的端口 (#419)
+                val serverName = (connection as? Server)?.info?.name ?: return
+                if (BungeeProxyManager.updateNames(serverName, packet.resolvedEntries)) {
                     BungeeProxyManager.updateAllNames()
                 }
             }
+            is RequestNamesPacket -> BungeeProxyManager.updateAllNames()
             else -> Unit
         }
     }

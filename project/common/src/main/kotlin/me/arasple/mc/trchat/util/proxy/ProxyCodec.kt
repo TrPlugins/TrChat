@@ -57,21 +57,87 @@ data class SendPrivateRawPacket(
     override val type: String = "SendPrivateRaw"
 }
 
+/**
+ * 跨服玩家名单中的一项。
+ *
+ * 名单以前是 "名字,显示名,UUID" 三段逗号字符串，显示名里只要出现逗号，三段就会错位，
+ * 表现为「有时能私聊到其它服的玩家、有时找不到」(#419)。现在以结构化条目为主，
+ * 旧的三段字符串仍然照常收发，供未升级的对端读取。
+ */
+data class NameEntry(
+    val name: String = "",
+    val display: String = "",
+    val uuid: String = ""
+) {
+    /** 没有自定义显示名时为 null */
+    val visibleDisplay: String?
+        get() = display.takeIf { it.isNotEmpty() && it != NO_DISPLAY }
+
+    companion object {
+        const val NO_DISPLAY = "#"
+
+        fun parse(names: String, displayNames: String, uuids: String): List<NameEntry> {
+            if (names.isEmpty()) return emptyList()
+            val nameParts = names.split(",")
+            val displayParts = displayNames.split(",")
+            val uuidParts = uuids.split(",")
+            return nameParts.mapIndexedNotNull { index, name ->
+                val uuid = uuidParts.getOrNull(index) ?: return@mapIndexedNotNull null
+                if (name.isEmpty() || uuid.isEmpty()) return@mapIndexedNotNull null
+                NameEntry(name, displayParts.getOrNull(index) ?: NO_DISPLAY, uuid)
+            }
+        }
+    }
+}
+
 data class UpdateNamesPacket(
     val port: String = "",
     val names: String = "",
     val displayNames: String = "",
-    val uuids: String = ""
+    val uuids: String = "",
+    val entries: List<NameEntry> = emptyList()
 ) : ProxyPacket() {
     override val type: String = "UpdateNames"
+
+    val resolvedEntries: List<NameEntry>
+        get() = entries.ifEmpty { NameEntry.parse(names, displayNames, uuids) }
 }
 
 data class UpdateAllNamesPacket(
     val names: String = "",
     val displayNames: String = "",
-    val uuids: String = ""
+    val uuids: String = "",
+    val entries: List<NameEntry> = emptyList()
 ) : ProxyPacket() {
     override val type: String = "UpdateAllNames"
+
+    val resolvedEntries: List<NameEntry>
+        get() = entries.ifEmpty { NameEntry.parse(names, displayNames, uuids) }
+}
+
+/**
+ * 子服查不到玩家时主动要求代理重新同步名单 (#419)。
+ *
+ * [requester] 只用于日志排查，代理一律广播给所有子服。
+ */
+data class RequestNamesPacket(val requester: String = "") : ProxyPacket() {
+    override val type: String = "RequestNames"
+}
+
+fun List<NameEntry>.toNameLists(): Triple<String, String, String> = Triple(
+    joinToString(",") { it.name },
+    joinToString(",") { it.display.ifEmpty { NameEntry.NO_DISPLAY } },
+    joinToString(",") { it.uuid }
+)
+
+fun namesPacket(port: String, entries: List<NameEntry>): UpdateNamesPacket {
+    val (names, displayNames, uuids) = entries.toNameLists()
+    return UpdateNamesPacket(port, names, displayNames, uuids, entries)
+}
+
+fun allNamesPacket(entries: List<NameEntry>): UpdateAllNamesPacket {
+    val (names, displayNames, uuids) = entries.toNameLists()
+    return UpdateAllNamesPacket(names, displayNames, uuids, entries)
 }
 
 data class GlobalMutePacket(val state: String = "") : ProxyPacket() {
@@ -119,6 +185,7 @@ object ProxyCodec {
                 "SendPrivateRaw" -> gson.fromJson(data, SendPrivateRawPacket::class.java)
                 "UpdateNames" -> gson.fromJson(data, UpdateNamesPacket::class.java)
                 "UpdateAllNames" -> gson.fromJson(data, UpdateAllNamesPacket::class.java)
+                "RequestNames" -> gson.fromJson(data, RequestNamesPacket::class.java)
                 "GlobalMute" -> gson.fromJson(data, GlobalMutePacket::class.java)
                 "ItemShow", "InventoryShow", "EnderChestShow" -> gson.fromJson(data, ShowPacket::class.java)
                 else -> null
@@ -148,6 +215,7 @@ object ProxyCodec {
             is UpdateAllNamesPacket -> arrayOf(
                 "UpdateAllNames", packet.names, packet.displayNames, packet.uuids
             )
+            is RequestNamesPacket -> arrayOf("RequestNames", packet.requester)
             is GlobalMutePacket -> arrayOf("GlobalMute", packet.state)
             is ShowPacket -> arrayOf(
                 packet.type, packet.version, packet.name, packet.sha1, packet.base64
@@ -197,6 +265,7 @@ object ProxyCodec {
             "SendPrivateRaw" -> SendPrivateRawPacket(arg(0), arg(1), arg(2), arg(3), arg(4))
             "UpdateNames" -> UpdateNamesPacket(arg(0), arg(1), arg(2), arg(3))
             "UpdateAllNames" -> UpdateAllNamesPacket(arg(0), arg(1), arg(2))
+            "RequestNames" -> RequestNamesPacket(arg(0))
             "GlobalMute" -> GlobalMutePacket(arg(0))
             "ItemShow", "InventoryShow", "EnderChestShow" -> ShowPacket(type, arg(0), arg(1), arg(2), arg(3))
             else -> null
@@ -212,6 +281,7 @@ object ProxyCodec {
             "SendPrivateRaw" -> gson.fromJson(data, SendPrivateRawPacket::class.java)
             "UpdateNames" -> gson.fromJson(data, UpdateNamesPacket::class.java)
             "UpdateAllNames" -> gson.fromJson(data, UpdateAllNamesPacket::class.java)
+            "RequestNames" -> gson.fromJson(data, RequestNamesPacket::class.java)
             "GlobalMute" -> gson.fromJson(data, GlobalMutePacket::class.java)
             "ItemShow", "InventoryShow", "EnderChestShow" -> gson.fromJson(data, ShowPacket::class.java)
             else -> throw IllegalArgumentException("Unknown packet type: $type")

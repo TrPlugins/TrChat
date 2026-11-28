@@ -16,6 +16,7 @@ import me.arasple.mc.trchat.util.proxy.ForwardPacket
 import me.arasple.mc.trchat.util.proxy.GlobalMutePacket
 import me.arasple.mc.trchat.util.proxy.ProxyCodec
 import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.RequestNamesPacket
 import me.arasple.mc.trchat.util.proxy.SendLangPacket
 import me.arasple.mc.trchat.util.proxy.SendPrivateRawPacket
 import me.arasple.mc.trchat.util.proxy.ShowPacket
@@ -119,11 +120,9 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                 }
             }
             is UpdateAllNamesPacket -> {
-                val names = packet.names.takeIf { it.isNotEmpty() }?.split(",") ?: return
-                val displayNames = packet.displayNames.split(",")
-                val uuids = packet.uuids.split(",")
-                BukkitProxyManager.allPlayerNames = names.mapIndexed { index, name ->
-                    Triple(name, displayNames[index].takeIf { it != "#" }, uuids[index].toUUID())
+                BukkitProxyManager.allPlayerNames = packet.resolvedEntries.mapNotNull { entry ->
+                    val uuid = kotlin.runCatching { entry.uuid.toUUID() }.getOrNull() ?: return@mapNotNull null
+                    Triple(entry.name, entry.visibleDisplay, uuid)
                 }
             }
             is GlobalMutePacket -> {
@@ -171,6 +170,7 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                 }
             }
             is UpdateNamesPacket -> Unit
+            is RequestNamesPacket -> Unit
         }
     }
 
@@ -294,14 +294,15 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
         override fun execute(packet: ProxyPacket) {
             when (packet) {
                 is UpdateNamesPacket -> {
-                    val names = packet.names.split(",")
-                    val displayNames = packet.displayNames.split(",")
-                    val uuids = packet.uuids.split(",")
-                    allNames[packet.port] = names.mapIndexed { index, name ->
-                        Triple(name, displayNames[index].takeIf { it != "#" }, uuids[index].toUUID())
+                    val server = packet.port
+                    allNames[server] = packet.resolvedEntries.mapNotNull { entry ->
+                        val uuid = kotlin.runCatching { entry.uuid.toUUID() }.getOrNull() ?: return@mapNotNull null
+                        Triple(entry.name, entry.visibleDisplay, uuid)
                     }
                     BukkitProxyManager.allPlayerNames = allNames.values.flatten()
                 }
+                // 别的子服查不到玩家时会要求重新同步，这边把自己的名单再发一遍
+                is RequestNamesPacket -> BukkitProxyManager.updateNames()
                 else -> super.execute(packet)
             }
         }

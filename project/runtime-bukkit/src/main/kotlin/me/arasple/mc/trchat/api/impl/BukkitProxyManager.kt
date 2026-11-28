@@ -11,10 +11,12 @@ import me.arasple.mc.trchat.util.parseString
 import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
 import me.arasple.mc.trchat.util.proxy.ForwardPacket
+import me.arasple.mc.trchat.util.proxy.NameEntry
 import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.RequestNamesPacket
 import me.arasple.mc.trchat.util.proxy.SendLangPacket
 import me.arasple.mc.trchat.util.proxy.SendPrivateRawPacket
-import me.arasple.mc.trchat.util.proxy.UpdateNamesPacket
+import me.arasple.mc.trchat.util.proxy.namesPacket
 import net.md_5.bungee.api.ChatColor
 import org.bukkit.Bukkit
 import org.bukkit.plugin.messaging.PluginMessageRecipient
@@ -57,6 +59,8 @@ object BukkitProxyManager : ClientMessageManager {
                 field + onlinePlayers.map { Triple(it.name, ChatColor.stripColor(it.displayName), it.uniqueId) }
             }
         }
+
+    private var lastNameRequest = 0L
 
     init {
         PlatformFactory.registerAPI<ClientMessageManager>(this)
@@ -140,13 +144,17 @@ object BukkitProxyManager : ClientMessageManager {
         if (player == null) {
             player = Bukkit.getOnlinePlayers().firstOrNull { ChatColor.stripColor(it.displayName) == name }
         }
-        return if (player != null && player.isOnline) {
-            player.name
-        } else {
-            getPlayerNames().entries.firstOrNull {
-                it.key.equals(name, ignoreCase = true) || it.value?.equals(name, ignoreCase = true) == true
-            }?.key
+        if (player != null && player.isOnline) {
+            return player.name
         }
+        val matched = getPlayerNames().entries.firstOrNull {
+            it.key.equals(name, ignoreCase = true) || it.value?.equals(name, ignoreCase = true) == true
+        }?.key
+        if (matched == null) {
+            // 名单可能还没同步过来（刚开服 / 对端刚启动 / 上一包丢了），催代理补一次，下次就能查到 (#419)
+            requestNames()
+        }
+        return matched
     }
 
     override fun isPlayerOnline(name: String): Boolean {
@@ -217,12 +225,29 @@ object BukkitProxyManager : ClientMessageManager {
     }
 
     fun updateNames() {
-        sendPacket(onlinePlayers.lastOrNull(), UpdateNamesPacket(
-            port = port.toString(),
-            names = onlinePlayers.joinToString(",") { it.name },
-            displayNames = onlinePlayers.joinToString(",") { ChatColor.stripColor(it.displayName)?.ifEmpty { "#" } ?: "#" },
-            uuids = onlinePlayers.joinToString(",") { it.uniqueId.parseString() }
-        ))
+        val players = onlinePlayers
+        val entries = players.map {
+            NameEntry(
+                name = it.name,
+                display = ChatColor.stripColor(it.displayName)?.ifEmpty { NameEntry.NO_DISPLAY } ?: NameEntry.NO_DISPLAY,
+                uuid = it.uniqueId.parseString()
+            )
+        }
+        sendPacket(players.lastOrNull(), namesPacket(port.toString(), entries))
+    }
+
+    /**
+     * 要求代理重新同步一次跨服玩家名单。
+     *
+     * 只在查不到玩家时触发，两秒内最多一次，避免刷屏；代理会顺带刷新自己的索引，
+     * 这样下一次查询就能看到其它子服的玩家 (#419)。
+     */
+    fun requestNames() {
+        if (mode == ProxyMode.NONE || processor == null) return
+        val now = System.currentTimeMillis()
+        if (now - lastNameRequest < 2_000L) return
+        lastNameRequest = now
+        sendPacket(onlinePlayers.firstOrNull(), RequestNamesPacket(port.toString()))
     }
 
 }

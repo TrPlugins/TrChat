@@ -12,6 +12,7 @@ import me.arasple.mc.trchat.util.print
 import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.ForwardPacket
 import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.RequestNamesPacket
 import me.arasple.mc.trchat.util.proxy.SendLangPacket
 import me.arasple.mc.trchat.util.proxy.UpdateNamesPacket
 import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
@@ -113,17 +114,14 @@ object ListenerVelocityTransfer {
                 }
             }
             is UpdateNamesPacket -> {
-                val port = packet.port.toIntOrNull() ?: connection.serverInfo.address.port
-                val names = packet.names.split(",")
-                val displayNames = packet.displayNames.split(",")
-                val uuids = packet.uuids.split(",")
-                val updated = names.mapIndexed { index, name ->
-                    Triple(name, displayNames[index], uuids[index])
-                }
-                if (VelocityProxyManager.updateNames(port, updated)) {
+                // 名单归属一律用代理自己认得的子服名，忽略子服自报端口：
+                // 面板服里 server.properties 的端口经常和代理连接端口不一致，会互相覆盖 (#419)
+                val serverName = connection.serverInfo.name
+                if (VelocityProxyManager.updateNames(serverName, packet.resolvedEntries)) {
                     VelocityProxyManager.updateAllNames()
                 }
             }
+            is RequestNamesPacket -> VelocityProxyManager.updateAllNames()
             else -> Unit
         }
     }
