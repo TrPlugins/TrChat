@@ -43,7 +43,7 @@ subprojects {
 //            disableOnUnsupportedVersion = false
         }
         version {
-            taboolib = "6.3.0-4bf7820"
+            taboolib = "6.3.0-8f586e4"
             coroutines = null
         }
     }
