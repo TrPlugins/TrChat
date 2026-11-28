@@ -2,7 +2,7 @@
 // IA 是闭源付费插件，jar 不入库；用 TRCHAT_IA_JAR 或工作区根目录的 ItemsAdder_4.0.18.jar 提供。
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { TrChatIAWorld, colorAfter, colorOf, waitForChat } from './ia-harness.mjs';
+import { TrChatIAWorld, colorAfter, colorOf, colorRange, waitForChat } from './ia-harness.mjs';
 
 const world = new TrChatIAWorld();
 const marker = (kind) => 'trchat-ia-' + kind + '-' + Array.from({ length: 12 }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
@@ -74,6 +74,35 @@ test('普通玩家的表情之后文本保持频道默认颜色', async () => {
   assert.equal(color, 'red', '表情之后的文本应保持频道默认颜色');
 });
 
+// 渐变/彩虹颜色是按字符插色码的，表情占位符必须在这种上色之后仍能被识别并替换。
+test('渐变频道中的 IA 表情仍能被替换并保持渐变色', async () => {
+  const text = marker('gradient');
+  const since = world.guest.lastSeq;
+  await world.operator.command('e2e-gradient :smile: ' + text);
+  const line = await waitForChat(world.guest, since, (message) => message.includes(text), '访客收到渐变频道消息');
+  console.log('[渐变频道消息]', JSON.stringify(line.message));
+  assert.equal(line.message.includes(':smile:'), false, '渐变频道中 IA 表情也应被替换');
+
+  const component = world.findComponent(text);
+  assert.ok(component, '应捕获到渐变频道的组件快照');
+  console.log('[渐变频道组件]', JSON.stringify(component));
+  // 渐变逐字符着色，节点会被拆开；断言标记覆盖到的颜色都是 hex 且不是白色。
+  const colors = colorRange(component, text) ?? [];
+  console.log('[渐变频道颜色]', JSON.stringify(colors));
+  assert.ok(colors.length > 0, '应能取到表情之后文本的颜色');
+  assert.ok(colors.every((color) => /^#[0-9a-f]{6}$/i.test(color ?? '')), '表情之后的文本应保留渐变的 hex 颜色，实际：' + JSON.stringify(colors));
+  assert.ok(colors.every((color) => (color ?? '').toLowerCase() !== '#ffffff'), '表情之后的文本不应被重置成白色');
+});
+
+test('彩虹频道中的 IA 表情仍能被替换', async () => {
+  const text = marker('rainbow');
+  const since = world.guest.lastSeq;
+  await world.operator.command('e2e-rainbow :smile: ' + text);
+  const line = await waitForChat(world.guest, since, (message) => message.includes(text), '访客收到彩虹频道消息');
+  console.log('[彩虹频道消息]', JSON.stringify(line.message));
+  assert.equal(line.message.includes(':smile:'), false, '彩虹频道中 IA 表情也应被替换');
+  assert.equal(world.componentErrors().length, 0, world.componentErrors().join('\n'));
+});
 // #420: 重置颜色码与字体表情组合时曾产生 "Invalid color name: reset"。
 test('含重置颜色码与 IA 表情的消息不产生组件异常', async () => {
   const text = marker('reset');

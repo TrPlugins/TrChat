@@ -51,7 +51,7 @@ public final class ChatProbe implements CalciteExtension {
             result.put("messageCount", messages.size());
 
             List<List<Map<String, Object>>> flat = new ArrayList<>();
-            int from = Math.max(0, messages.size() - 10);
+            int from = Math.max(0, messages.size() - 50);
             for (int i = from; i < messages.size(); i++) {
                 Object component = findComponent(c, messages.get(i), debug);
                 if (component == null) {

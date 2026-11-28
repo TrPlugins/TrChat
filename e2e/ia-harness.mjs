@@ -98,7 +98,11 @@ async function writeConfigs(dir, itemsAdderJar) {
     .replace("  Cooldown: '2.0s'", "  Cooldown: '0s'")
     .replace("  Depend-Expansions: ['player', 'server']", '  Depend-Expansions: []'));
   await writeFile(join(pluginData, 'filter.yml'), `Enable:\n  Chat: true\n  Sign: false\n  Anvil: false\nCloud-Thesaurus:\n  Enabled: false\n  Ignored: []\n  Urls: []\nLocal: []\nIgnored-Punctuations: []\nWhiteList: []\nReplacement: '*'\n`);
-  await writeFile(join(pluginData, 'channels', 'Normal.yml'), `Options:\n  Target: ALL\n  Always-Listen: true\n  Proxy: false\nBindings:\n  Command: ['e2e-normal']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&a[E2E] '\n    msg:\n      default-color: '&c'\n      special-char:\n        enabled: false\n`);
+  const channel = (command, color) => `Options:\n  Target: ALL\n  Always-Listen: true\n  Proxy: false\nBindings:\n  Command: ['${command}']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&a[E2E] '\n    msg:\n      default-color: '${color}'\n      special-char:\n        enabled: false\n`;
+  await writeFile(join(pluginData, 'channels', 'Normal.yml'), channel('e2e-normal', '&c'));
+  // 渐变/彩虹是按字符插色码的，用来验证 IA 表情替换与它们的配合。
+  await writeFile(join(pluginData, 'channels', 'Gradient.yml'), channel('e2e-gradient', '<gradient:#ff0000:#00ff00>'));
+  await writeFile(join(pluginData, 'channels', 'Rainbow.yml'), channel('e2e-rainbow', '<rainbow>'));
 
   // 不删除 ItemsAdder 目录：其 lib/ 里有后续启动要复用的依赖，且文件数很多。
   const ia = join(dir, 'plugins', 'ItemsAdder');
@@ -124,6 +128,8 @@ async function writeConfigs(dir, itemsAdderJar) {
     .replace('  kick-player-on-fail: true', '  kick-player-on-fail: false')
     // 测试不需要压缩音频；FFmpeg 需要联网下载，会拖住启动。
     .replace('  ffmpeg:\n    enabled: true\n    download: true', '  ffmpeg:\n    enabled: false\n    download: false')
+    // 默认保持 IA 自己的聊天替换开启（与线上默认一致），验证两条路径共存。
+    .replace('font_images:\n  chat:\n    enabled: true', 'font_images:\n  chat:\n    enabled: ' + (process.env.TRCHAT_IA_CHAT_REPLACE ?? 'true'))
     // 打开字体表情加载日志，便于确认测试内容是否真的注册成功。
     .replace('    log-font-images-loading: false', '    log-font-images-loading: true');
   await writeFile(join(ia, 'config.yml'), iaConfig);
@@ -215,7 +221,9 @@ export class TrChatIAWorld {
   findComponent(marker) {
     for (let index = this.componentSnapshots.length - 1; index >= 0; index--) {
       const entry = this.componentSnapshots[index];
-      if (JSON.stringify(entry.component).includes(marker)) {
+      // 渐变/彩虹会按字符拆分节点，原始 JSON 里标记不是连续的，需要先扁平化成纯文本再匹配。
+      const plain = flattenComponent(entry.component).map((node) => node.text).join('');
+      if (plain.includes(marker)) {
         return entry.component;
       }
     }
@@ -268,6 +276,26 @@ export function flattenComponent(component, inherited = {}) {
 /** 返回包含标记的文本节点的有效颜色；找不到时返回 null。 */
 export function colorOf(component, marker) {
   return flattenComponent(component).find((node) => node.text.includes(marker))?.color ?? null;
+}
+
+/** 返回标记覆盖到的所有节点颜色（渐变/彩虹会按字符拆分成多个节点）。 */
+export function colorRange(component, marker) {
+  const nodes = flattenComponent(component).filter((node) => node.text.length > 0);
+  const plain = nodes.map((node) => node.text).join('');
+  const start = plain.indexOf(marker);
+  if (start < 0) return null;
+  const end = start + marker.length;
+  const colors = [];
+  let offset = 0;
+  for (const node of nodes) {
+    const nodeStart = offset;
+    const nodeEnd = offset + node.text.length;
+    if (nodeEnd > start && nodeStart < end) {
+      colors.push(node.color ?? null);
+    }
+    offset = nodeEnd;
+  }
+  return colors;
 }
 
 /** 返回标记之后文本的有效颜色；找不到时返回 null。 */

@@ -11,7 +11,7 @@
 - 跨服套件：Velocity 4.3.1 代理 + 两个 Paper 子服（modern forwarding），三个客户端分别位于 lobby / survival；验证 Global 广播跨服送达、来源子服权限过滤（管理员收到、非管理员被拒）、跨服私聊送达。
 - ItemsAdder 套件（可选）：本地 IA + ProtocolLib + TrChat，验证字体表情占位符、重置颜色码与表情组合的消息正常送达且不产生组件异常（#420 回归），并通过普通玩家 / 管理员对照验证无 `trchat.color.*` 权限时消息仍能发出（#477 回归）。只有管理员是 OP，`guestIsOp` 会在启动时校验，避免权限场景假通过。该套件走 Adventure 组件路径，`color: "reset"` 的规范化由 JVM 检查覆盖。组件样式快照有两条链路：服务端通过 TabooLib debug 的 `Component to send` 捕获组件 JSON；客户端通过 `probe/` 的 Calcite 探针扩展读取 `Gui.hud.chat` 的实际组件树。两者都扁平化成 `{text, color}`，用 `flattenComponent` / `colorAfter` / `colorOf` 断言颜色继承。探针需要本机 JDK，`npm run build:probe` 构建（`test:ia` 会自动执行）。
 
-  测试内容按官方 DefaultPack 的结构生成：`contents/e2e/configs/fonts.yml` + `contents/e2e/resourcepack/e2e/textures/font/emoji/smile.png`，启动后 `:smile:` 会被真正替换为字体字形，因此可以断言 #225「表情之后的文本变成白色」不再出现。
+  测试内容按官方 DefaultPack 的结构生成：`contents/e2e/configs/fonts.yml` + `contents/e2e/resourcepack/e2e/textures/font/emoji/smile.png`，启动后 `:smile:` 会被真正替换为字体字形，因此可以断言 #225「表情之后的文本变成白色」不再出现。另有 `e2e-gradient` / `e2e-rainbow` 两个频道，验证渐变、彩虹这类逐字符着色时占位符仍能被识别并替换。`TRCHAT_IA_CHAT_REPLACE=false` 可关掉 IA 自带的聊天替换，单独验证 TrChat 的替换链路（默认保持开启，与线上一致）。
 
   IA 4.0.18 启动时会从 `mc-assets-downloader.lonedev.workers.dev` 拉取各版本原版资源；网络不可达时会一直卡在初始化，字体表情不会注册。harness 在缓存已解压完整（存在 `assets-list.txt` 与 `assets/minecraft`）时补写 IA 自己的 `.complete-shaders-v1` 完成标记来跳过下载，并关闭 FFmpeg 下载。缓存缺失时 IA 仍会尝试联网，测试会因 `:smile:` 未被替换而失败，不会静默通过。
 
