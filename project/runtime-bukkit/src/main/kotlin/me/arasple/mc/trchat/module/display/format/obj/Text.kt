@@ -36,11 +36,11 @@ open class Text(val content: String, val condition: Condition?) {
         text = hookItemsAdder.replaceFontImages(text, null)
         text = text.replaceWithOrder(*vars)
         return if (miniMessage) {
-            text.parseChatMiniMessage()
+            hookItemsAdder.restoreFontImageColor(text).parseChatMiniMessage()
         } else if (isDragonCoreHooked) {
-            Components.text(text.colorify(), color = false)
+            Components.text(hookItemsAdder.restoreFontImageColor(text.colorify()), color = false)
         } else {
-            Components.text(text.colorify())
+            Components.text(hookItemsAdder.restoreFontImageColor(text.colorify()))
         }
     }
 

@@ -66,15 +66,20 @@ class MsgComponent(
     fun createComponent(sender: CommandSender, msg: String, disabledFunctions: List<String>): ComponentText {
         if (msg.isBlank()) return Components.empty()
         val component = Components.empty()
-        // 注意：IA 字体表情替换必须放在颜色处理之后。
-        // IA 替换表情时会记录「当前颜色」并在表情后恢复它；如果在默认颜色之前替换，
-        // IA 找不到颜色上下文就会回退成白色，导致表情之后的文本变白 (#225)。
+        // IA 字体表情占位符必须在函数/变量处理之前替换玩家消息本身，
+        // 但颜色处理（尤其渐变/彩虹）是逐字符插入颜色代码的，会拆开 :smile:。
+        // 所以先用单字符哨兵保护占位符，上色完成后再还原并交给 IA 替换。
         var message = msg.replace("{{", "\\{{")
 
         // 非玩家 不处理functions
         if (sender !is Player) {
             val defaultColor = defaultColor[0].first
-            return toTextComponent(sender, hookItemsAdder.replaceFontImages(defaultColor.colored(sender, message), null))
+            val (protectedText, tokens) = protectFontImages(message)
+            val colored = defaultColor.colored(sender, protectedText)
+            val restored = hookItemsAdder.restoreFontImageColor(
+                hookItemsAdder.replaceFontImages(restoreFontImages(colored, tokens), null)
+            )
+            return toTextComponent(sender, restored)
         }
 
         // 创建{{xxx:xxx}}
@@ -99,16 +104,18 @@ class MsgComponent(
                 }
                 continue
             }
-            val coloredText = defaultColor.colored(sender, text1)
+            val (protectedText, tokens) = protectFontImages(text1)
+            val coloredText = defaultColor.colored(sender, protectedText)
             val text = if (specialCharsPrefix.isNotEmpty() && coloredText.hasSpecialChars(SpecialChars.specialChars))
                 coloredText.wrapSpecialChars(specialCharsPrefix, channelColor, SpecialChars.specialChars)
             else coloredText
-            // 颜色确定之后再替换 IA 表情，IA 才能把表情之后的文本恢复成当前颜色 (#225)。
-            val withFontImages = hookItemsAdder.replaceFontImages(text, sender)
-            val part = if (sender is Player && sender.hasPermission(MINIMESSAGE_PERMISSION)) {
-                applyStyle(sender, withFontImages.parseChatMiniMessage(), withFontImages)
+            // 上色完成后再还原占位符、交给 IA 替换，最后修复表情后的 reset (#225)。
+            val withImages = hookItemsAdder.replaceFontImages(restoreFontImages(text, tokens), sender)
+            val restored = hookItemsAdder.restoreFontImageColor(withImages)
+            val part = if (sender.hasPermission(MINIMESSAGE_PERMISSION)) {
+                applyStyle(sender, restored.parseChatMiniMessage(), restored)
             } else {
-                toTextComponent(sender, withFontImages)
+                toTextComponent(sender, restored)
             }
             component.append(part)
         }
@@ -135,6 +142,41 @@ class MsgComponent(
     companion object {
 
         private const val MINIMESSAGE_PERMISSION = "trchat.minimessage"
+
+        /** ItemsAdder 字体表情占位符，例如 :smile:。 */
+        private val FONT_IMAGE_TOKEN = Regex(":[A-Za-z0-9_]+:")
+
+        /** 保护用的单字符哨兵起始码位（Unicode 私用区）。 */
+        private const val FONT_IMAGE_SENTINEL_BASE = 0xE000
+
+        /**
+         * 上色前把占位符换成单字符哨兵。
+         * 渐变/彩虹会逐字符插入颜色代码，多字符的 :smile: 会被打散导致 IA 无法识别。
+         */
+        private fun protectFontImages(text: String): Pair<String, List<String>> {
+            if (!text.contains(':')) return text to emptyList()
+            val tokens = mutableListOf<String>()
+            val protectedText = FONT_IMAGE_TOKEN.replace(text) { match ->
+                tokens += match.value
+                (FONT_IMAGE_SENTINEL_BASE + tokens.size - 1).toChar().toString()
+            }
+            return protectedText to tokens
+        }
+
+        /** 上色后把哨兵还原成原始占位符。 */
+        private fun restoreFontImages(text: String, tokens: List<String>): String {
+            if (tokens.isEmpty()) return text
+            val builder = StringBuilder(text.length)
+            for (char in text) {
+                val index = char.code - FONT_IMAGE_SENTINEL_BASE
+                if (index in tokens.indices) {
+                    builder.append(tokens[index])
+                } else {
+                    builder.append(char)
+                }
+            }
+            return builder.toString()
+        }
 
         private val parser = VariableReader()
 
