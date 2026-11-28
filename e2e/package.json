@@ -1,0 +1,20 @@
+{
+  "name": "trchat-e2e",
+  "private": true,
+  "type": "module",
+  "description": "TrChat E2E: Paper 26.2 with Calcite-driven clients",
+  "scripts": {
+    "test": "node --test --test-concurrency=1",
+    "test:smoke": "node --test --test-concurrency=1 trchat.e2e.test.mjs"
+  },
+  "devDependencies": {
+    "@bkm016/calcite": "^0.5.0",
+    "undici": "^7.16.0"
+  },
+  "overrides": {
+    "zod": "4.6.6"
+  },
+  "engines": {
+    "node": ">=20.18.1"
+  }
+}

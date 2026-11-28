@@ -88,3 +88,9 @@ subprojects {
 gradle.buildFinished {
     buildDir.deleteRecursively()
 }
+
+tasks.register("runChecks") {
+    group = "verification"
+    description = "Run the standalone logic checks for TrChat"
+    dependsOn(":project:common:runChecks", ":project:module-adventure:runChecks")
+}

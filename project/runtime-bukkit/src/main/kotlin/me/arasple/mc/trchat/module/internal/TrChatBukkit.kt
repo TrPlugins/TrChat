@@ -37,7 +37,9 @@ object TrChatBukkit : Plugin() {
 
     internal fun detectPaperEnv() {
         if ((hasClass("com.destroystokyo.paper.PaperConfig")
-            || hasClass("io.papermc.paper.configuration.Configuration"))
+            || hasClass("io.papermc.paper.configuration.Configuration")
+            // Newer Paper versions no longer expose the legacy config marker classes.
+            || hasClass("io.papermc.paper.event.player.AsyncChatEvent"))
             && versionId >= 11604) {
             isPaperEnv = true
         }

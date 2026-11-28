@@ -2,3 +2,7 @@
 .idea
 .kotlin
 build
+
+e2e/node_modules/
+e2e/.cache/
+e2e/.server-*/
