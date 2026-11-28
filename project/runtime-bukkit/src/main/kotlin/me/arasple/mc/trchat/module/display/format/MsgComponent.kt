@@ -5,6 +5,7 @@ import me.arasple.mc.trchat.module.conf.file.SpecialChars
 import me.arasple.mc.trchat.module.display.format.obj.Style
 import me.arasple.mc.trchat.module.display.format.obj.Style.Companion.applyTo
 import me.arasple.mc.trchat.module.display.function.Function
+import me.arasple.mc.trchat.module.internal.hook.hookItemsAdder
 import me.arasple.mc.trchat.module.internal.script.Condition
 import me.arasple.mc.trchat.util.color.CustomColor
 import me.arasple.mc.trchat.util.color.hasSpecialChars
@@ -65,8 +66,9 @@ class MsgComponent(
     fun createComponent(sender: CommandSender, msg: String, disabledFunctions: List<String>): ComponentText {
         if (msg.isBlank()) return Components.empty()
         val component = Components.empty()
-//        var message = HookPlugin.getItemsAdder().replaceFontImages(msg, sender as? Player)
-        var message = msg.replace("{{", "\\{{")
+        // IA 字体表情占位符必须在函数/变量处理之前替换玩家消息本身。
+        // 仅在频道模板上调用 replaceFontImages 无法覆盖 {0} 代入的玩家输入。
+        var message = hookItemsAdder.replaceFontImages(msg, sender as? Player).replace("{{", "\\{{")
 
         // 非玩家 不处理functions
         if (sender !is Player) {
