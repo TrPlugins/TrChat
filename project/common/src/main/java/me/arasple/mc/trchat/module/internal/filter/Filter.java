@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.internal.filter;
 
+import java.text.Normalizer;
 import java.util.*;
 
 /**
@@ -14,26 +15,32 @@ public class Filter {
     private static Map<Integer, WordNode> NODES;
     private static Set<Integer> PUNCTUATIONS_SET;
     private static char SIGN;
-    private static List<char[]> WHITE_WORDS = Collections.emptyList();
+    private static List<String> WHITE_WORDS = Collections.emptyList();
+    private static boolean NORMALIZE_FANCY_TEXT = false;
+    private static final int SKIP = -1;
 
     /**
      * 白名单短语。命中的字符区间不会被敏感词过滤替换。
      */
     public static void setWhiteWords(List<String> words) {
-        List<char[]> converted = new ArrayList<>();
+        List<String> converted = new ArrayList<>();
         if (words != null) {
             for (String word : words) {
                 if (word == null || word.isEmpty()) {
                     continue;
                 }
-                char[] chs = word.toCharArray();
-                for (int i = 0; i < chs.length; i++) {
-                    chs[i] = (char) charConvert(chs[i]);
-                }
-                converted.add(chs);
+                converted.add(word);
             }
         }
         WHITE_WORDS = converted;
+    }
+
+    /**
+     * 是否把花体 Unicode 等兼容字符归一化后再参与敏感词匹配。
+     * 只影响匹配，发送给玩家的文本保持原样。
+     */
+    public static void setNormalizeFancyText(boolean enabled) {
+        NORMALIZE_FANCY_TEXT = enabled;
     }
 
     public static void setPunctuations(List<String> punctuations) {
@@ -70,7 +77,10 @@ public class Filter {
             int lastIndex;
             WordNode fnode;
             for (String curr : words) {
-                chs = curr.toCharArray();
+                chs = normalizeWord(curr).toCharArray();
+                if (chs.length == 0) {
+                    continue;
+                }
                 fchar = charConvert(chs[0]);
                 if (SET.contains(fchar)) {
                     SET.add(fchar);
@@ -92,16 +102,17 @@ public class Filter {
 
     public static FilteredObject doFilter(String src) {
         char[] chs = src.toCharArray();
+        int[] chars = matchingChars(src);
         int length = chs.length, curr, k, count = 0;
-        boolean[] protectedChars = buildProtected(chs);
+        boolean[] protectedChars = buildProtected(chars);
         int[] matched = new int[length];
         int generation = 0;
         WordNode node;
         for (int i = 0; i < length; i++) {
-            if (protectedChars[i]) {
+            if (protectedChars[i] || chars[i] == SKIP) {
                 continue;
             }
-            curr = charConvert(chs[i]);
+            curr = charConvert((char) chars[i]);
             if (SET.contains(curr)) {
                 continue;
             }
@@ -111,6 +122,10 @@ public class Filter {
             }
             generation++;
             matched[i] = generation;
+            if (i + 1 < length && chars[i + 1] == SKIP) {
+                // 补充字符占据两个 UTF-16 单元，替换时一并覆盖
+                matched[i + 1] = generation;
+            }
             boolean couldMark = false;
             int markNum = -1;
             if (node.isLast()) {
@@ -122,7 +137,10 @@ public class Filter {
                 if (protectedChars[k]) {
                     break;
                 }
-                int temp = charConvert(chs[k]);
+                if (chars[k] == SKIP) {
+                    continue;
+                }
+                int temp = charConvert((char) chars[k]);
                 WordNode next = node.querySub(temp);
                 if (next == null) {
                     // 只有当前节点不接受该字符时才按忽略符号跳过，
@@ -134,34 +152,56 @@ public class Filter {
                 }
                 node = next;
                 matched[k] = generation;
+                if (k + 1 < length && chars[k + 1] == SKIP) {
+                    matched[k + 1] = generation;
+                }
                 if (node.isLast()) {
                     couldMark = true;
                     markNum = k - i;
                 }
             }
             if (couldMark) {
-                for (k = i; k <= i + markNum; k++) {
+                // 按 generation 标记全部命中单元；补充字符的第二个单元也在其中。
+                for (k = i; k < length; k++) {
                     if (matched[k] == generation && !protectedChars[k]) {
-                        chs[k] = SIGN;
+                        // 补充字符只保留一个替换符，避免长度翻倍
+                        chs[k] = chars[k] == SKIP ? '\0' : SIGN;
                     }
                 }
                 count++;
                 i = i + markNum;
             }
         }
-        return new FilteredObject(new String(chs), count);
+        StringBuilder filtered = new StringBuilder(length);
+        for (char c : chs) {
+            if (c != '\0') {
+                filtered.append(c);
+            }
+        }
+        return new FilteredObject(filtered.toString(), count);
     }
 
     /**
      * 标记白名单短语覆盖的字符区间。短语中的字符允许被忽略符号隔开。
      */
-    private static boolean[] buildProtected(char[] chs) {
-        boolean[] protectedChars = new boolean[chs.length];
-        for (char[] word : WHITE_WORDS) {
+    private static boolean[] buildProtected(int[] chars) {
+        boolean[] protectedChars = new boolean[chars.length];
+        for (String raw : WHITE_WORDS) {
+            char[] wordChars = normalizeWord(raw).toCharArray();
+            if (wordChars.length == 0) {
+                continue;
+            }
+            int[] word = new int[wordChars.length];
+            for (int i = 0; i < wordChars.length; i++) {
+                word[i] = charConvert(wordChars[i]);
+            }
             int w = 0;
             int start = 0;
-            for (int i = 0; i < chs.length; i++) {
-                int c = charConvert(chs[i]);
+            for (int i = 0; i < chars.length; i++) {
+                if (chars[i] == SKIP) {
+                    continue;
+                }
+                int c = charConvert((char) chars[i]);
                 if (w == 0 && c != word[0]) {
                     continue;
                 }
@@ -185,6 +225,46 @@ public class Filter {
             }
         }
         return protectedChars;
+    }
+
+    /**
+     * 把词库字符串折叠为用于匹配的字符序列。关闭归一化时保持原样。
+     */
+    private static String normalizeWord(String word) {
+        if (!NORMALIZE_FANCY_TEXT) {
+            return word;
+        }
+        StringBuilder normalized = new StringBuilder(word.length());
+        word.codePoints().forEach(codePoint -> normalized.append((char) normalizeCodePoint(codePoint)));
+        return normalized.toString();
+    }
+
+    /**
+     * 生成与原字符串 UTF-16 下标一一对应的匹配字符序列。
+     * 补充字符的第二个单元标记为 SKIP，避免被当成独立字符参与匹配。
+     */
+    private static int[] matchingChars(String source) {
+        int[] chars = new int[source.length()];
+        if (!NORMALIZE_FANCY_TEXT) {
+            for (int i = 0; i < chars.length; i++) {
+                chars[i] = source.charAt(i);
+            }
+            return chars;
+        }
+        for (int offset = 0; offset < source.length(); ) {
+            int codePoint = source.codePointAt(offset);
+            chars[offset] = normalizeCodePoint(codePoint);
+            if (Character.charCount(codePoint) == 2) {
+                chars[offset + 1] = SKIP;
+            }
+            offset += Character.charCount(codePoint);
+        }
+        return chars;
+    }
+
+    private static int normalizeCodePoint(int codePoint) {
+        String folded = Normalizer.normalize(new String(Character.toChars(codePoint)), Normalizer.Form.NFKC);
+        return folded.isEmpty() ? (char) codePoint : (char) folded.codePointAt(0);
     }
 
     private static int charConvert(char src) {

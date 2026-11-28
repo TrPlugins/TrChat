@@ -1,6 +1,7 @@
 package me.arasple.mc.trchat.module.conf.file
 
 import me.arasple.mc.trchat.TrChat
+import me.arasple.mc.trchat.module.internal.filter.Filter
 import taboolib.common.LifeCycle
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
@@ -27,6 +28,7 @@ object Filters {
     }
 
     fun reload(notify: ProxyCommandSender = console()) {
+        Filter.setNormalizeFancyText(conf.getBoolean("Normalize-Fancy-Text", false))
         TrChat.api().getFilterManager().loadFilter(
             conf.getStringList("Local"),
             conf.getStringList("Ignored-Punctuations"),
