@@ -211,7 +211,11 @@ open class Channel(
                     settings.doubleTransfer,
                     settings.ports,
                     senderName = player.name,
-                    mentioned = mentioned.joinToString(",")
+                    mentioned = mentioned.joinToString(","),
+                    sourceName = Settings.serverName,
+                    sourcePort = BukkitProxyManager.port.toString(),
+                    enforceServerPermission = Settings.receiveServerPermission,
+                    permissionPrefix = Settings.serverPermissionPrefix
                 )
                 return ChannelExecuteResult.success(component)
             }
