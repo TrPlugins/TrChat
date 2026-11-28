@@ -65,7 +65,13 @@ object BukkitProxyManager : ClientMessageManager {
 
     private val pendingNames = mutableListOf<PendingName>()
 
-    private class PendingName(val name: String, val callback: (String?) -> Unit)
+    /** 挂起查询最长等待时间（ticks）：一秒还没回包就按查不到处理 */
+    private const val PENDING_TIMEOUT_TICKS = 20L
+
+    /** 同时挂起的查询上限，避免有人刷命令把任务和请求堆起来 */
+    private const val MAX_PENDING_LOOKUPS = 16
+
+    private class PendingName(val name: String, val callbacks: MutableList<(String?) -> Unit>)
 
     init {
         PlatformFactory.registerAPI<ClientMessageManager>(this)
@@ -173,19 +179,39 @@ object BukkitProxyManager : ClientMessageManager {
      * [getExactName] 只会在缓存里查，缓存刚好没刷新时当前这次操作仍然会失败；私聊这类
      * 「玩家必须存在」的操作走这里，宁可等几十毫秒，也不要给出假的「玩家不存在」(#419)。
      * 超时后回调 null。
+     *
+     * 为了不被刷：同一个名字只排一次队（回调共享同一次查询），排队超过 [MAX_PENDING_LOOKUPS]
+     * 后直接按「查不到」返回，既不排任务也不再向群组端发请求。
      */
     fun resolveNameLater(name: String, callback: (String?) -> Unit) {
         if (mode == ProxyMode.NONE || processor == null) {
             callback(null)
             return
         }
-        val pending = PendingName(name, callback)
-        synchronized(pendingNames) { pendingNames += pending }
+        var overflow = false
+        val pending = synchronized(pendingNames) {
+            val existing = pendingNames.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            when {
+                existing != null -> {
+                    existing.callbacks += callback
+                    null
+                }
+                pendingNames.size >= MAX_PENDING_LOOKUPS -> {
+                    overflow = true
+                    null
+                }
+                else -> PendingName(name, mutableListOf(callback)).also { pendingNames += it }
+            }
+        }
+        if (pending == null) {
+            if (overflow) callback(null)
+            return
+        }
         requestNames(force = true)
         // 正常情况代理几十毫秒就回包；一秒还没回说明群组端不可用，别让玩家一直等
-        submit(delay = 20) {
+        submit(delay = PENDING_TIMEOUT_TICKS) {
             if (synchronized(pendingNames) { pendingNames.remove(pending) }) {
-                callback(null)
+                pending.callbacks.toList().forEach { it(null) }
             }
         }
     }
@@ -198,7 +224,7 @@ object BukkitProxyManager : ClientMessageManager {
             snapshot.forEach { pending ->
                 val resolved = lookupName(pending.name) ?: return@forEach
                 if (synchronized(pendingNames) { pendingNames.remove(pending) }) {
-                    pending.callback(resolved)
+                    pending.callbacks.toList().forEach { it(resolved) }
                 }
             }
         }

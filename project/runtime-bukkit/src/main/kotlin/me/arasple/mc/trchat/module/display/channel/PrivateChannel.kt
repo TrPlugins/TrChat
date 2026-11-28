@@ -71,10 +71,12 @@ class PrivateChannel(
                 }
             }
             dynamic("player", optional = true) {
-                suggestion<CommandSender> { sender, _ ->
-                    // 补全列表只能来自本地名单；空的时候顺手催一次，下一次补全就能看到其它子服的人
+                // uncheck：不把补全列表当白名单。默认的 suggestion 会要求参数必须在列表里，
+                // 名单没同步时 `/msg 某个玩家 内容` 直接匹配不到节点，连补名单的机会都没有 (#419)
+                suggestionUncheck<CommandSender> { sender, _ ->
                     BukkitProxyManager.getPlayerNamesMerged(sender.hasPermission("trchat.bypass.vanish")).toList()
                         .ifEmpty {
+                            // 补全只能读本地名单；空的时候顺手催一次，下一次补全就能看到其它子服的人
                             BukkitProxyManager.requestNames()
                             emptyList()
                         }
@@ -119,6 +121,7 @@ class PrivateChannel(
      * 直接回「玩家不存在」会误伤正在发私聊的玩家 (#419)。
      */
     private fun resolveTarget(name: String, callback: (String?) -> Unit) {
+        if (name.isEmpty()) return callback(null)
         BukkitProxyManager.lookupName(name)?.let { return callback(it) }
         BukkitProxyManager.resolveNameLater(name, callback)
     }
