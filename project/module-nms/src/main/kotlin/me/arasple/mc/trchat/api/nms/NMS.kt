@@ -15,6 +15,10 @@ abstract class NMS {
 
     /**
      * ComponentText -> IChatBaseComponent
+     *
+     * 注意: 交给 NMS 前必须用 sanitizeComponentJson(...) 规范化 raw JSON。
+     * 旧组件/ItemsAdder 字体表情可能写入 "color":"reset", NMS 会抛出
+     * Invalid color name: reset (#420)。新增实现时不要遗漏。
      */
     abstract fun craftChatMessageFromComponent(component: ComponentText): Any
 

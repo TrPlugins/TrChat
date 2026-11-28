@@ -1,6 +1,7 @@
 package me.arasple.mc.trchat.api.nms
 
 import me.arasple.mc.trchat.util.ServerUtil
+import me.arasple.mc.trchat.util.sanitizeComponentJson
 import net.minecraft.network.chat.IChatBaseComponent
 import org.bukkit.craftbukkit.v1_20_R3.entity.CraftPlayer
 import org.bukkit.craftbukkit.v1_20_R3.util.CraftChatMessage
@@ -17,7 +18,9 @@ import java.util.*
 class NMSImpl12005 : NMS() {
 
     override fun craftChatMessageFromComponent(component: ComponentText): Any {
-        return CraftChatMessage.fromJSON(component.toRawMessage())
+        // reset 不是合法颜色名, 旧组件/ItemsAdder 字体表情会写入 "color":"reset",
+        // 直接交给 NMS 会抛 Invalid color name: reset (#420)。
+        return CraftChatMessage.fromJSON(sanitizeComponentJson(component.toRawMessage()))
     }
 
     override fun rawMessageFromCraftChatMessage(component: Any): String {
