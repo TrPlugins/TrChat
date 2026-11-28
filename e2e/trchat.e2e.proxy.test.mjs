@@ -86,3 +86,13 @@ test('切换子服后立刻私聊仍能找到目标玩家', async () => {
   }
   assert.ok(line.message.includes(text), line.message);
 });
+
+// 补全列表以前被当成白名单：参数不在列表里（比如大小写不同）就匹配不到命令节点。
+// 现在私聊节点改成 uncheck，任何输入都会进到解析流程里再判断。
+test('大小写不同的玩家名也能私聊', async () => {
+  const text = marker('case');
+  const guestSince = world.guest.lastSeq;
+  await world.operator.command('msg ' + GUEST_NAME.toUpperCase() + ' ' + text);
+  const line = await waitForChat(world.guest, guestSince, (message) => message.includes(text), '大小写不同也能送达');
+  assert.ok(line.message.includes(text), line.message);
+});
