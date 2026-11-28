@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.internal.listener
 
+import me.arasple.mc.trchat.util.sanitizeComponentJson
 import me.arasple.mc.trchat.api.impl.BungeeComponentManager
 import me.arasple.mc.trchat.api.impl.BungeeProxyManager
 import me.arasple.mc.trchat.module.internal.TrChatBungee
@@ -79,7 +80,7 @@ object ListenerBungeeTransfer {
         when (packet) {
             is ForwardPacket -> BungeeProxyManager.sendPacketToAll(packet)
             is BroadcastRawPacket -> {
-                val message = kotlin.runCatching { Components.parseRaw(packet.raw) }
+                val message = kotlin.runCatching { Components.parseRaw(sanitizeComponentJson(packet.raw)) }
                     .getOrElse { Components.text(packet.fallback) }
                 message.sendTo(console())
 

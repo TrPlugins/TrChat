@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.internal.listener
 
+import me.arasple.mc.trchat.util.sanitizeComponentJson
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.connection.PluginMessageEvent
 import com.velocitypowered.api.event.connection.PostLoginEvent
@@ -81,7 +82,7 @@ object ListenerVelocityTransfer {
         when (packet) {
             is ForwardPacket -> VelocityProxyManager.sendPacketToAll(packet)
             is BroadcastRawPacket -> {
-                val message = kotlin.runCatching { GsonComponentSerializer.gson().deserialize(packet.raw) }
+                val message = kotlin.runCatching { GsonComponentSerializer.gson().deserialize(sanitizeComponentJson(packet.raw)) }
                     .getOrElse { LegacyComponentSerializer.legacySection().deserialize(packet.fallback) }
                 plugin.server.consoleCommandSource.sendMessage(message)
 

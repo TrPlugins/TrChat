@@ -3,6 +3,7 @@ package me.arasple.mc.trchat.api.nms
 import me.arasple.mc.trchat.util.ServerUtil
 import me.arasple.mc.trchat.util.nilUUID
 import me.arasple.mc.trchat.util.reportOnce
+import me.arasple.mc.trchat.util.sanitizeComponentJson
 import net.minecraft.server.v1_12_R1.ChatMessageType
 import net.minecraft.server.v1_12_R1.PacketPlayOutChat
 import org.bukkit.entity.Player
@@ -36,12 +37,15 @@ class NMSImpl : NMS() {
 
     override fun craftChatMessageFromComponent(component: ComponentText): Any {
         return try {
+            // reset 不是合法的颜色名, 旧组件/ItemsAdder 字体表情会写入 "color":"reset",
+            // 直接交给 NMS 会抛 Invalid color name: reset (#420)。
+            val raw = sanitizeComponentJson(component.toRawMessage())
             if (versionId >= 11604) {
-                CraftChatMessage19.fromJSON(component.toRawMessage())
+                CraftChatMessage19.fromJSON(raw)
             } else if (versionId >= 11600) {
-                ChatSerializer16.a(component.toRawMessage())!!
+                ChatSerializer16.a(raw)!!
             } else {
-                ChatSerializer12.a(component.toRawMessage())!!
+                ChatSerializer12.a(raw)!!
             }
         } catch (t: Throwable) {
             throw IllegalStateException("Got an error translating component!Please report!", t)

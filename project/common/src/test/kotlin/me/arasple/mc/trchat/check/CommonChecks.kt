@@ -2,6 +2,7 @@ package me.arasple.mc.trchat.check
 
 import me.arasple.mc.trchat.module.internal.filter.Filter
 import me.arasple.mc.trchat.util.parseString
+import me.arasple.mc.trchat.util.sanitizeComponentJson
 import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.ForwardPacket
 import me.arasple.mc.trchat.util.proxy.GlobalMutePacket
@@ -217,6 +218,23 @@ fun main() {
     val completePackets = splitPackets(large)
     check("complete message accepted", true, reassemble(completePackets).isCompleted())
     check("delayed duplicate ignored", false, MessageReader.read(completePackets[0]).isCompleted())
+
+    // #420 / #225: 组件 JSON 中非法的 color="reset"（IA 字体表情 / 旧组件 / 跨服 raw）
+    val dirty = """{"text":"","color":"reset","extra":[{"text":"hi","color":"green"},{"text":"x","color":"RESET"},{"text":"y","color":"#ff0000"}]}"""
+    val clean = sanitizeComponentJson(dirty)
+    check("reset color removed from root", false, clean.contains("\"color\":\"reset\"", ignoreCase = true))
+    check("no reset color remains anywhere", false, clean.lowercase().contains("\"color\":\"reset\""))
+    check("valid named color preserved", true, clean.contains("\"color\":\"green\""))
+    check("hex color preserved", true, clean.contains("\"color\":\"#ff0000\""))
+    check("text preserved", true, clean.contains("\"text\":\"hi\""))
+    check("extra preserved", true, clean.contains("\"extra\""))
+    check("clean json untouched", """{"text":"ok","color":"red"}""", sanitizeComponentJson("""{"text":"ok","color":"red"}"""))
+    check("non-json text untouched", "not-json-reset", sanitizeComponentJson("not-json-reset"))
+    check("nested reset removed", false,
+        sanitizeComponentJson("""{"text":"a","hoverEvent":{"contents":{"text":"b","color":"reset"}}}""")
+            .lowercase().contains("\"color\":\"reset\""))
+    check("array payload handled", false,
+        sanitizeComponentJson("""[{"text":"a","color":"reset"}]""").lowercase().contains("\"color\":\"reset\""))
 
     if (failures > 0) {
         throw AssertionError("$failures check(s) failed")

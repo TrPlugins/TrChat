@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.internal.proxy
 
+import me.arasple.mc.trchat.util.sanitizeComponentJson
 import me.arasple.mc.trchat.api.impl.BukkitProxyManager
 import me.arasple.mc.trchat.module.display.channel.PrivateChannel
 import me.arasple.mc.trchat.module.display.function.standard.EnderChestShow
@@ -89,18 +90,18 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                 }
             }
             is SendPrivateRawPacket -> {
-                val message = kotlin.runCatching { Components.parseRaw(packet.raw) }
+                val message = kotlin.runCatching { Components.parseRaw(sanitizeComponentJson(packet.raw)) }
                     .getOrElse { Components.text(packet.fallback) }
                 if (packet.from.isNotEmpty()) {
                     CommandReply.lastMessageFrom[packet.to] = packet.from
                 }
                 getProxyPlayer(packet.to)?.sendComponent(null, message)
                 if (packet.msgComponent.isEmpty()) return
-                val msgComponent = kotlin.runCatching { Components.parseRaw(packet.msgComponent) }.getOrNull() ?: return
+                val msgComponent = kotlin.runCatching { Components.parseRaw(sanitizeComponentJson(packet.msgComponent)) }.getOrNull() ?: return
                 PrivateChannel.sendSpy(packet.from, packet.to, msgComponent)
             }
             is BroadcastRawPacket -> {
-                val message = kotlin.runCatching { Components.parseRaw(packet.raw) }
+                val message = kotlin.runCatching { Components.parseRaw(sanitizeComponentJson(packet.raw)) }
                     .getOrElse { Components.text(packet.fallback) }
                 if (packet.ports.isEmpty() || BukkitProxyManager.port in packet.ports) {
                     val receivers = onlinePlayers.filter { player ->
