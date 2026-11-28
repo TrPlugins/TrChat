@@ -6,7 +6,10 @@ import me.arasple.mc.trchat.util.sanitizeComponentJson
 import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.ForwardPacket
 import me.arasple.mc.trchat.util.proxy.GlobalMutePacket
+import me.arasple.mc.trchat.util.proxy.NameEntry
+import me.arasple.mc.trchat.util.proxy.ProxyNameIndex
 import me.arasple.mc.trchat.util.proxy.ProxyPacket
+import me.arasple.mc.trchat.util.proxy.RequestNamesPacket
 import me.arasple.mc.trchat.util.proxy.SendLangPacket
 import me.arasple.mc.trchat.util.proxy.SendPrivateRawPacket
 import me.arasple.mc.trchat.util.proxy.ShowPacket
@@ -14,6 +17,7 @@ import me.arasple.mc.trchat.util.proxy.UpdateAllNamesPacket
 import me.arasple.mc.trchat.util.proxy.UpdateNamesPacket
 import me.arasple.mc.trchat.util.proxy.DEFAULT_SERVER_PERMISSION_PREFIX
 import me.arasple.mc.trchat.util.proxy.ProxyCodec
+import me.arasple.mc.trchat.util.proxy.allNamesPacket
 import me.arasple.mc.trchat.util.proxy.buildMessage
 import me.arasple.mc.trchat.util.proxy.buildPacket
 import me.arasple.mc.trchat.util.proxy.canReceiveBroadcast
@@ -174,6 +178,7 @@ fun main() {
         SendPrivateRawPacket("to", "from", "raw", "fallback", "component"),
         UpdateNamesPacket("30001", "names", "display", "uuids"),
         UpdateAllNamesPacket("names", "display", "uuids"),
+        RequestNamesPacket("30001"),
         GlobalMutePacket("true"),
         ShowPacket("ItemShow", "26.2", "diamond", "sha1", "base64"),
         ForwardPacket(GlobalMutePacket("false"))
@@ -235,6 +240,36 @@ fun main() {
             .lowercase().contains("\"color\":\"reset\""))
     check("array payload handled", false,
         sanitizeComponentJson("""[{"text":"a","color":"reset"}]""").lowercase().contains("\"color\":\"reset\""))
+
+    // #419: 跨服玩家名单按子服分组，不能因为端口相同、上报顺序不同而互相覆盖
+    val index = ProxyNameIndex()
+    val lobbyGuest = NameEntry("TrChatGuest", NameEntry.NO_DISPLAY, "uuid-lobby")
+    val survivalStranger = NameEntry("TrChatStranger", NameEntry.NO_DISPLAY, "uuid-survival")
+    check("empty name index", 0, index.size())
+    check("first server registered", true, index.update("lobby", listOf(lobbyGuest)))
+    check("second server registered", true, index.update("survival", listOf(survivalStranger)))
+    check("both servers kept", setOf("TrChatGuest", "TrChatStranger"), index.flatten().map { it.name }.toSet())
+    check("same report is not a change", false, index.update("survival", listOf(survivalStranger)))
+    check("no duplicated player", 2, index.flatten().size)
+    check("player moved to another server", true, index.update("lobby", listOf(lobbyGuest, survivalStranger.copy(display = "§7[VIP, 1]"))))
+    check("comma display keeps both players", 2, index.serverNames("lobby").size)
+    check("comma display survives", "§7[VIP, 1]", index.flatten().first { it.name == "TrChatStranger" }.visibleDisplay)
+    check("placeholder display hidden", null, lobbyGuest.visibleDisplay)
+
+    val switching = ProxyNameIndex()
+    switching.update("lobby", listOf(NameEntry("TrChatGuest", NameEntry.NO_DISPLAY, "u1")))
+    switching.refresh(listOf(ProxyNameIndex.OnlineName("TrChatGuest", "u1", null)))
+    check("server kept while switching", listOf("TrChatGuest"), switching.flatten().map { it.name })
+    switching.refresh(listOf(ProxyNameIndex.OnlineName("TrChatGuest", "u1", "survival")))
+    check("server updated after switching", listOf("TrChatGuest"), switching.serverNames("survival").map { it.name })
+
+    val commaNames = listOf(NameEntry("A", "§7[VIP, 1]", "ua"), NameEntry("B", NameEntry.NO_DISPLAY, "ub"))
+    val commaDecoded = ProxyCodec.decode(ProxyCodec.encode(allNamesPacket(commaNames))) as? UpdateAllNamesPacket
+    check("name entries transported", commaNames, commaDecoded?.resolvedEntries)
+    check("comma display transported", "§7[VIP, 1]", commaDecoded?.resolvedEntries?.firstOrNull()?.display)
+    val legacyNames = UpdateAllNamesPacket("A,B", "§7[VIP, 1],#", "ua,ub")
+    check("legacy name lists still parsed", listOf("A", "B"), legacyNames.resolvedEntries.map { it.name })
+    check("legacy misalignment keeps uuid", listOf("ua", "ub"), legacyNames.resolvedEntries.map { it.uuid })
 
     if (failures > 0) {
         throw AssertionError("$failures check(s) failed")
