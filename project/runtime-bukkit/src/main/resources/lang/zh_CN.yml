@@ -11,6 +11,7 @@ Plugin-Reloaded: '&8[&3Tr&bChat&8] &7监听到配置文件改动, 已自动载�
 Plugin-Failed-Load-Filter-Cloud: '&8[&3Tr&bChat&8] &8无法从云端更新敏感词库......'
 Plugin-Proxy-Supported: '&8[&3Tr&bChat&8] &6已支持 &e{0} &6通讯.'
 Plugin-Proxy-None: '&8[&3Tr&bChat&8] &7当前无跨服支持.'
+Plugin-Proxy-None-Hint: '&8[&3Tr&bChat&8] &7如果你确实在用 BungeeCord / Velocity 群组服, 请把 &fsettings.yml &7里的 &fOptions.Proxy &7改成 &ftrue &7(或 &fBUNGEE &7/ &fVELOCITY&7). 保持 &fAUTO &7时本服只能靠服务端配置自动识别, 识别不到就不会收发跨服消息.'
 Plugin-Dependency-Hooked: '&8[&3Tr&bChat&8] &6挂钩 &8| &7软依赖 &f{0} &7已兼容.'
 Plugin-Updater-Latest: '&8[&3Tr&bChat&8] &8你正在运行最新版的 TrChat.'
 Plugin-Updater-Dev: '&8[&3Tr&bChat&8] &7你正在运行开发版本的 TrChat, 请及时反馈漏洞!'

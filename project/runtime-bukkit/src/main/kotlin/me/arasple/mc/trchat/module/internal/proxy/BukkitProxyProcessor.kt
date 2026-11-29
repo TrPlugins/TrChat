@@ -230,7 +230,11 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                 try {
                     val data = MessageReader.read(message)
                     if (data.isCompleted) {
-                        data.buildPacket()?.let(::execute)
+                        data.buildPacket()?.let {
+                            // 收不到跨服消息时, 打开 debug 就能确认包到底有没有到这一端 (#501)
+                            debug("Received proxy packet: ${it.type}")
+                            execute(it)
+                        }
                     }
                 } catch (e: Throwable) {
                     // 分片被截断、频道被别的插件复用等异常不应该冒泡到 Netty 线程，
@@ -289,7 +293,11 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                 try {
                     val data = MessageReader.read(message)
                     if (data.isCompleted) {
-                        data.buildPacket()?.let(::execute)
+                        data.buildPacket()?.let {
+                            // 收不到跨服消息时, 打开 debug 就能确认包到底有没有到这一端 (#501)
+                            debug("Received proxy packet: ${it.type}")
+                            execute(it)
+                        }
                     }
                 } catch (e: Throwable) {
                     // 分片被截断、频道被别的插件复用等异常不应该冒泡到 Netty 线程，

@@ -110,6 +110,12 @@ object BukkitProxyManager : ClientMessageManager {
             ProxyMode.VELOCITY
         } else {
             console().sendLang("Plugin-Proxy-None")
+            // AUTO 完全依赖服务端自身的配置判断（spigot.yml / paper-global.yml）。
+            // 面板服、群组端插件、Folia 分支端都可能识别不出来，此时子服的跨服消息会整体失效，
+            // 只说一句「当前无跨服支持」服主无从下手，这里给出可操作的提示 (#501)。
+            if (force == "AUTO") {
+                console().sendLang("Plugin-Proxy-None-Hint")
+            }
             ProxyMode.NONE
         }
     }
