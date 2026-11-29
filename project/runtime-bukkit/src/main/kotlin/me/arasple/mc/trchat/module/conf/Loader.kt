@@ -2,6 +2,7 @@ package me.arasple.mc.trchat.module.conf
 
 import me.arasple.mc.trchat.api.event.TrChatReloadEvent
 import me.arasple.mc.trchat.module.conf.file.Functions
+import me.arasple.mc.trchat.module.conf.file.Settings
 import me.arasple.mc.trchat.module.display.channel.Channel
 import me.arasple.mc.trchat.module.display.channel.PrivateChannel
 import me.arasple.mc.trchat.module.display.channel.obj.ChannelBindings
@@ -83,6 +84,12 @@ object Loader {
         }
         // 首次加载完成后锁定命令注册, 后续 reload 不再改动 Bukkit 命令表 (#522)
         Channel.markCommandsRegistered()
+
+        // 关闭 Double-Transfer 的频道由群组端直接投递, Receive-Server-Permission 也随之在群组端判断:
+        // 只授予子服 (LuckPerms / OP) 不会生效, 玩家会「莫名其妙收不到」(#282 / #501)
+        if (Settings.receiveServerPermission && Channel.channels.values.any { it.settings.proxy && !it.settings.doubleTransfer }) {
+            console().sendLang("Plugin-Double-Transfer-Permission-Hint")
+        }
 
         TrChatReloadEvent.Channel(Channel.channels).call()
         return Channel.channels.size

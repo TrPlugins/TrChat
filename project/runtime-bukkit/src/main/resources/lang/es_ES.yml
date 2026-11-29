@@ -12,6 +12,7 @@ Plugin-Failed-Load-Filter-Cloud: '&8[&3Tr&bChat&8] &8Imposible poder actualizar 
 Plugin-Proxy-Supported: '&8[&3Tr&bChat&8] &6Soporte de chat de &e{0} &6conectado.'
 Plugin-Proxy-None: '&8[&3Tr&bChat&8] &7Actualmente no hay soporte de proxy'
 Plugin-Proxy-None-Hint: '&8[&3Tr&bChat&8] &7Si usas una red BungeeCord / Velocity, cambia &fOptions.Proxy &7en &fsettings.yml &7a &ftrue &7(o &fBUNGEE &7/ &fVELOCITY&7). Con &fAUTO &7solo se usa la configuración del servidor, y el chat entre servidores queda desactivado si no se detecta.'
+Plugin-Double-Transfer-Permission-Hint: '&8[&3Tr&bChat&8] &7Hay un canal con &fDouble-Transfer &7desactivado, y el proxy entrega sus mensajes directamente. En ese caso &fReceive-Server-Permission &7también se comprueba en el proxy: los permisos dados solo en el servidor (LuckPerms / OP) no cuentan.'
 Plugin-Dependency-Hooked: '&8[&3Tr&bChat&8] &6HOOK &8| &7Soft-Dependency &f{0} &7conectada.'
 Plugin-Updater-Latest: '&8[&3Tr&bChat&8] &2Estas ejecutando la ultima versión de &3TrChat&a.'
 Plugin-Updater-Dev: '&8[&3Tr&bChat&8] &6Te encuentras ejecutando una versión de desarrollo de &3TrChat&6'

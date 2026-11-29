@@ -12,6 +12,7 @@ Plugin-Failed-Load-Filter-Cloud: '&8[&3Tr&bChat&8] &8Unable to update filter the
 Plugin-Proxy-Supported: '&8[&3Tr&bChat&8] &6Hooked &e{0} &6chat support.'
 Plugin-Proxy-None: '&8[&3Tr&bChat&8] &7No proxy support currently'
 Plugin-Proxy-None-Hint: '&8[&3Tr&bChat&8] &7If you are running a BungeeCord / Velocity network, set &fOptions.Proxy &7in &fsettings.yml &7to &ftrue &7(or &fBUNGEE &7/ &fVELOCITY&7). With &fAUTO &7the server only relies on its own configuration, and cross-server chat stays off when that detection fails.'
+Plugin-Double-Transfer-Permission-Hint: '&8[&3Tr&bChat&8] &7A channel has &fDouble-Transfer &7turned off, so the proxy delivers its messages directly. &fReceive-Server-Permission &7is then checked on the proxy as well: permissions granted only on the backend (LuckPerms / op) do not apply, and players without the node on the proxy will not receive messages from other servers.'
 Plugin-Dependency-Hooked: '&8[&3Tr&bChat&8] &6HOOK &8| &7Soft-Dependency &f{0} &7is hooked.'
 Plugin-Updater-Latest: '&8[&3Tr&bChat&8] &2You''re running the latest version of &3TrChat&a.'
 Plugin-Updater-Dev: '&8[&3Tr&bChat&8] &6You''re running the development version of &3TrChat&6'
