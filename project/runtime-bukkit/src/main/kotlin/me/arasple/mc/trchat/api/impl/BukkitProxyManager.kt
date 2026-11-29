@@ -32,6 +32,7 @@ import taboolib.common.util.unsafeLazy
 import taboolib.common5.cint
 import taboolib.module.chat.ComponentText
 import taboolib.module.lang.sendLang
+import taboolib.module.nms.MinecraftVersion
 import taboolib.platform.util.onlinePlayers
 import java.io.FileInputStream
 import java.util.*
@@ -283,7 +284,8 @@ object BukkitProxyManager : ClientMessageManager {
             sourceName = sourceName,
             sourcePort = sourcePort,
             enforceServerPermission = enforceServerPermission,
-            permissionPrefix = permissionPrefix
+            permissionPrefix = permissionPrefix,
+            sourceVersion = MinecraftVersion.versionId
         ))
     }
 
@@ -293,7 +295,8 @@ object BukkitProxyManager : ClientMessageManager {
             from = from,
             raw = component.toRawMessage(),
             fallback = fallback,
-            msgComponent = msgComponent?.toRawMessage() ?: ""
+            msgComponent = msgComponent?.toRawMessage() ?: "",
+            sourceVersion = MinecraftVersion.versionId
         )))
     }
 

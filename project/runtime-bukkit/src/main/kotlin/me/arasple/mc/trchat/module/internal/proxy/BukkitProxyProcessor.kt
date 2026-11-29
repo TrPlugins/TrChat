@@ -1,6 +1,8 @@
 package me.arasple.mc.trchat.module.internal.proxy
 
 import me.arasple.mc.trchat.util.sanitizeComponentJson
+import me.arasple.mc.trchat.util.needsItemHoverStrip
+import me.arasple.mc.trchat.util.stripItemHoverJson
 import me.arasple.mc.trchat.api.impl.BukkitProxyManager
 import me.arasple.mc.trchat.module.display.channel.PrivateChannel
 import me.arasple.mc.trchat.module.display.function.standard.EnderChestShow
@@ -38,7 +40,9 @@ import taboolib.common.platform.function.debug
 import taboolib.common.platform.function.getProxyPlayer
 import taboolib.common.util.subList
 import taboolib.common5.util.decodeBase64
+import taboolib.module.chat.ComponentText
 import taboolib.module.chat.Components
+import taboolib.module.nms.MinecraftVersion
 import taboolib.module.lang.asLangText
 import taboolib.module.lang.sendLang
 import taboolib.module.ui.MenuHolder
@@ -92,19 +96,17 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                 }
             }
             is SendPrivateRawPacket -> {
-                val message = kotlin.runCatching { Components.parseRaw(sanitizeComponentJson(packet.raw)) }
-                    .getOrElse { Components.text(packet.fallback) }
+                val message = parseCrossServerComponent(packet.raw, packet.fallback, packet.sourceVersion) ?: return
                 if (packet.from.isNotEmpty()) {
                     CommandReply.lastMessageFrom[packet.to] = packet.from
                 }
                 getProxyPlayer(packet.to)?.sendComponent(null, message)
                 if (packet.msgComponent.isEmpty()) return
-                val msgComponent = kotlin.runCatching { Components.parseRaw(sanitizeComponentJson(packet.msgComponent)) }.getOrNull() ?: return
+                val msgComponent = parseCrossServerComponent(packet.msgComponent, null, packet.sourceVersion) ?: return
                 PrivateChannel.sendSpy(packet.from, packet.to, msgComponent)
             }
             is BroadcastRawPacket -> {
-                val message = kotlin.runCatching { Components.parseRaw(sanitizeComponentJson(packet.raw)) }
-                    .getOrElse { Components.text(packet.fallback) }
+                val message = parseCrossServerComponent(packet.raw, packet.fallback, packet.sourceVersion) ?: return
                 if (packet.ports.isEmpty() || BukkitProxyManager.port in packet.ports) {
                     val receivers = onlinePlayers.filter { player ->
                         canReceiveBroadcast(packet, BukkitProxyManager.port.toString()) { node -> player.hasPermission(node) }
@@ -364,4 +366,23 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
         }
 
     }
+}
+
+/**
+ * 跨服消息的组件悬停格式取决于发送端版本：
+ * - 1.8 ~ 1.15 只认旧版字符串 `show_item`（还要求数字 id）
+ * - 1.16 ~ 1.20.4 是 `{id, count, tag}` 对象
+ * - 1.20.5+ 换成 `{id, count, components}`
+ *
+ * 两端不在同一族时，旧的一端解析不出悬停，1.8 客户端甚至会直接断线 (#282)。
+ * 这类消息在子服之间是原样转发的，群组端的 ViaVersion 看不到版本差，只能在这一端剥掉物品悬停，
+ * 文本与其它悬停保持不变。
+ */
+private fun parseCrossServerComponent(raw: String, fallback: String?, sourceVersion: Int): ComponentText? {
+    var json = sanitizeComponentJson(raw)
+    if (needsItemHoverStrip(sourceVersion, MinecraftVersion.versionId)) {
+        json = stripItemHoverJson(json)
+    }
+    return kotlin.runCatching { Components.parseRaw(json) }
+        .getOrElse { fallback?.let { Components.text(it) } }
 }

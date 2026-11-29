@@ -32,8 +32,19 @@ fun String.parseSimple() = component().build {
     transform { it.colorify() }
 }
 
+/** 物品悬停的最大字节数, 超过就降级为纯文本, 避免整条聊天包过大导致客户端断线 */
+private const val MAX_HOVER_ITEM_BYTES = 4096
+
 fun ComponentText.hoverItemFixed(item: ItemStack): ComponentText {
+    // 空物品不能生成悬停: 1.8 客户端解析 minecraft:air 的悬停会直接断线 (#282)
+    if (item.isAir()) {
+        return this
+    }
     var newItem = item.optimizeShulkerBox()
+    // 超长名字 / 附魔很多 / 服务器菜单物品的 NBT 可能有几十 KB, 客户端收到整条聊天包会解析失败 (#282)
+    if (itemBytes(newItem) > MAX_HOVER_ITEM_BYTES) {
+        return this
+    }
     if (Components.useAdventure) {
         return hoverItemAdventure(newItem)
     }
@@ -53,6 +64,14 @@ fun ComponentText.hoverItemFixed(item: ItemStack): ComponentText {
         } catch (_: Throwable) {
             hoverText("Unable to display this item! Click to view it.")
         }
+    }
+}
+
+private fun itemBytes(item: ItemStack): Int {
+    return try {
+        item.serializeToByteArray(zipped = false).size
+    } catch (_: Throwable) {
+        0
     }
 }
 

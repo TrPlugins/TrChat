@@ -34,7 +34,9 @@ data class BroadcastRawPacket(
     val sourceName: String = "",
     val sourcePort: String = "",
     val enforceServerPermission: Boolean = false,
-    val permissionPrefix: String = DEFAULT_SERVER_PERMISSION_PREFIX
+    val permissionPrefix: String = DEFAULT_SERVER_PERMISSION_PREFIX,
+    /** 发送端服务端版本 (TabooLib versionId)，用于判断组件格式是否兼容，0 表示旧版本发送端 */
+    val sourceVersion: Int = 0
 ) : ProxyPacket() {
     override val type: String = "BroadcastRaw"
 }
@@ -52,7 +54,9 @@ data class SendPrivateRawPacket(
     val from: String = "",
     val raw: String = "",
     val fallback: String = "",
-    val msgComponent: String = ""
+    val msgComponent: String = "",
+    /** 发送端服务端版本，含义同 [BroadcastRawPacket.sourceVersion] */
+    val sourceVersion: Int = 0
 ) : ProxyPacket() {
     override val type: String = "SendPrivateRaw"
 }
@@ -203,11 +207,12 @@ object ProxyCodec {
                 packet.doubleTransfer.toString(), packet.ports.joinToString(";"),
                 packet.fallback, packet.senderName, packet.mentioned.joinToString(","),
                 packet.sourceName, packet.sourcePort, packet.enforceServerPermission.toString(),
-                packet.permissionPrefix
+                packet.permissionPrefix, packet.sourceVersion.toString()
             )
             is SendLangPacket -> arrayOf("SendLang", packet.target, packet.node, *packet.args.toTypedArray())
             is SendPrivateRawPacket -> arrayOf(
-                "SendPrivateRaw", packet.to, packet.from, packet.raw, packet.fallback, packet.msgComponent
+                "SendPrivateRaw", packet.to, packet.from, packet.raw, packet.fallback, packet.msgComponent,
+                packet.sourceVersion.toString()
             )
             is UpdateNamesPacket -> arrayOf(
                 "UpdateNames", packet.port, packet.names, packet.displayNames, packet.uuids
@@ -259,10 +264,11 @@ object ProxyCodec {
                 sourceName = arg(8),
                 sourcePort = arg(9),
                 enforceServerPermission = arg(10).toBoolean(),
-                permissionPrefix = arg(11).ifEmpty { DEFAULT_SERVER_PERMISSION_PREFIX }
+                permissionPrefix = arg(11).ifEmpty { DEFAULT_SERVER_PERMISSION_PREFIX },
+                sourceVersion = arg(12).toIntOrNull() ?: 0
             )
             "SendLang" -> SendLangPacket(arg(0), arg(1), args.drop(2))
-            "SendPrivateRaw" -> SendPrivateRawPacket(arg(0), arg(1), arg(2), arg(3), arg(4))
+            "SendPrivateRaw" -> SendPrivateRawPacket(arg(0), arg(1), arg(2), arg(3), arg(4), arg(5).toIntOrNull() ?: 0)
             "UpdateNames" -> UpdateNamesPacket(arg(0), arg(1), arg(2), arg(3))
             "UpdateAllNames" -> UpdateAllNamesPacket(arg(0), arg(1), arg(2))
             "RequestNames" -> RequestNamesPacket(arg(0))

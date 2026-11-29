@@ -48,3 +48,73 @@ private fun stripResetColor(element: JsonElement) {
         else -> Unit
     }
 }
+
+/**
+ * 移除组件中的物品悬停 (`show_item`)。
+ *
+ * 1.16 起 `show_item` 的内容是对象 (`{"id":..., "count":..., "tag":...}`), 而 1.8 ~ 1.15
+ * 的客户端只认字符串形式, 并且要求数字 id; 收到新格式会直接断开连接 (聊天组件解析失败)。
+ * 混版本群组服里 1.16+ 子服发出的展示物品消息转发到 1.8 子服就会把该服所有人踢下线 (#282)。
+ *
+ * 这里只剥物品悬停, 文本、颜色与其它悬停 (文字悬停) 保持不变, 消息本身照常送达。
+ */
+fun stripItemHoverJson(raw: String): String {
+    if (!raw.contains("show_item", ignoreCase = true)) {
+        return raw
+    }
+    return try {
+        val root = JsonParser().parse(raw)
+        if (root !is JsonObject && root !is JsonArray) {
+            return raw
+        }
+        stripItemHover(root)
+        root.toString()
+    } catch (_: Throwable) {
+        raw
+    }
+}
+
+private fun stripItemHover(element: JsonElement) {    when (element) {
+        is JsonObject -> {
+            val hover = element.get("hoverEvent")
+            if (hover is JsonObject) {
+                val action = hover.get("action")
+                val isItem = action != null && action.isJsonPrimitive && action.asJsonPrimitive.isString &&
+                        action.asString.equals("show_item", ignoreCase = true)
+                if (isItem) {
+                    element.remove("hoverEvent")
+                } else {
+                    stripItemHover(hover)
+                }
+            }
+            element.entrySet().toList().forEach { if (it.key != "hoverEvent") stripItemHover(it.value) }
+        }
+        is JsonArray -> element.forEach { stripItemHover(it) }
+        else -> Unit
+    }
+}
+
+/**
+ * 物品悬停 (`show_item`) 的格式族：
+ * - 0: 1.8 ~ 1.15，字符串形式且要求数字 id
+ * - 1: 1.16 ~ 1.20.4，`{id, count, tag}` 对象
+ * - 2: 1.20.5+，`{id, count, components}` 对象
+ *
+ * [versionId] 使用 TabooLib 的格式（如 1.16.5 -> 11605）。
+ */
+fun itemHoverFamily(versionId: Int): Int = when {
+    versionId < 11600 -> 0
+    versionId < 12005 -> 1
+    else -> 2
+}
+
+/**
+ * 跨服转发消息时是否需要剥掉物品悬停。
+ *
+ * [sourceVersion] 为发送端版本，0 表示发送端太旧没有携带该字段。
+ * 两端格式族不同时，旧的一端解析不出悬停，1.8 客户端甚至会直接断线 (#282)。
+ */
+fun needsItemHoverStrip(sourceVersion: Int, localVersion: Int): Boolean {
+    if (sourceVersion <= 0) return localVersion < 11600
+    return itemHoverFamily(sourceVersion) != itemHoverFamily(localVersion)
+}
