@@ -4,7 +4,6 @@ import me.arasple.mc.trchat.util.sanitizeComponentJson
 import me.arasple.mc.trchat.api.impl.BungeeComponentManager
 import me.arasple.mc.trchat.api.impl.BungeeProxyManager
 import me.arasple.mc.trchat.module.internal.TrChatBungee
-import me.arasple.mc.trchat.util.print
 import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.ForwardPacket
 import me.arasple.mc.trchat.util.proxy.ProxyPacket
@@ -24,10 +23,10 @@ import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.event.SubscribeEvent
 import taboolib.common.platform.function.console
+import taboolib.common.platform.function.debug
 import taboolib.common.platform.function.server
 import taboolib.common.platform.function.submit
 import taboolib.module.chat.Components
-import java.io.IOException
 
 /**
  * ListenerBungeeTransfer
@@ -50,8 +49,9 @@ object ListenerBungeeTransfer {
                 if (message.isCompleted) {
                     message.buildPacket()?.let { execute(it, e.sender) }
                 }
-            } catch (ex: IOException) {
-                ex.print("Error occurred while reading plugin message.")
+            } catch (ex: Throwable) {
+                // 分片被截断、频道被别的插件复用等异常不应该冒泡到事件总线 (#411)
+                debug("Error occurred while reading plugin message: ${ex.message}")
             }
         }
     }
@@ -98,7 +98,9 @@ object ListenerBungeeTransfer {
                                 canReceiveBroadcast(packet, ownPort) { node -> receiver.hasPermission(node) }
                             }
                             receivers.forEach {
-                                BungeeComponentManager.sendComponent(it, message, packet.uuid)
+                                // 单个玩家发包失败不应该连累同一子服的其他人 (#411)
+                                runCatching { BungeeComponentManager.sendComponent(it, message, packet.uuid) }
+                                    .onFailure { error -> debug("Failed to deliver proxy message to ${it.name}: ${error.message}") }
                             }
                             if (packet.mentioned.isNotEmpty() && packet.senderName.isNotEmpty()) {
                                 receivers.filter { it.name in packet.mentioned }.forEach {

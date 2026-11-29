@@ -8,7 +8,6 @@ import com.velocitypowered.api.event.player.ServerPostConnectEvent
 import com.velocitypowered.api.proxy.ServerConnection
 import me.arasple.mc.trchat.api.impl.VelocityProxyManager
 import me.arasple.mc.trchat.module.internal.TrChatVelocity.plugin
-import me.arasple.mc.trchat.util.print
 import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.ForwardPacket
 import me.arasple.mc.trchat.util.proxy.ProxyPacket
@@ -27,8 +26,8 @@ import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.event.SubscribeEvent
 import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.debug
 import taboolib.common.platform.function.warning
-import java.io.IOException
 
 /**
  * ListenerVelocityTransfer
@@ -53,8 +52,9 @@ object ListenerVelocityTransfer {
             if (message.isCompleted) {
                 message.buildPacket()?.let { execute(it, source) }
             }
-        } catch (ex: IOException) {
-            ex.print("Error occurred while reading plugin message.")
+        } catch (ex: Throwable) {
+            // 分片被截断、频道被别的插件复用等异常不应该冒泡到事件总线 (#411)
+            debug("Error occurred while reading plugin message: ${ex.message}")
         }
     }
 
@@ -99,7 +99,9 @@ object ListenerVelocityTransfer {
                                 canReceiveBroadcast(packet, ownPort) { node -> receiver.hasPermission(node) }
                             }
                             receivers.forEach {
-                                it.sendIdentifiedMessage(Identity.identity(packet.uuid.toUUID()), message)
+                                // 单个玩家发包失败不应该连累同一子服的其他人 (#411)
+                                runCatching { it.sendIdentifiedMessage(Identity.identity(packet.uuid.toUUID()), message) }
+                                    .onFailure { error -> debug("Failed to deliver proxy message to ${it.username}: ${error.message}") }
                             }
                             if (packet.mentioned.isNotEmpty() && packet.senderName.isNotEmpty()) {
                                 receivers.filter { it.username in packet.mentioned }.forEach {

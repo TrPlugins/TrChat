@@ -34,6 +34,7 @@ import org.bukkit.inventory.Inventory
 import org.bukkit.plugin.messaging.PluginMessageListener
 import org.bukkit.plugin.messaging.PluginMessageRecipient
 import taboolib.common.platform.function.console
+import taboolib.common.platform.function.debug
 import taboolib.common.platform.function.getProxyPlayer
 import taboolib.common.util.subList
 import taboolib.common5.util.decodeBase64
@@ -108,7 +109,11 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                     val receivers = onlinePlayers.filter { player ->
                         canReceiveBroadcast(packet, BukkitProxyManager.port.toString()) { node -> player.hasPermission(node) }
                     }
-                    receivers.forEach { it.sendComponent(packet.uuid.toUUID(), message) }
+                    receivers.forEach { player ->
+                        // 单个玩家发包失败（客户端协议异常 / 组件异常）不应该连累同服的其他人 (#411)
+                        kotlin.runCatching { player.sendComponent(packet.uuid.toUUID(), message) }
+                            .onFailure { debug("Failed to deliver proxy message to ${player.name}: ${it.message}") }
+                    }
                     if (packet.mentioned.isNotEmpty() && packet.senderName.isNotEmpty()) {
                         receivers.filter { it.name in packet.mentioned }.forEach {
                             getProxyPlayer(it.name)?.sendLang("Function-Mention-Notify", packet.senderName)
@@ -225,8 +230,10 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                     if (data.isCompleted) {
                         data.buildPacket()?.let(::execute)
                     }
-                } catch (e: IOException) {
-                    e.print("Failed to read proxy trchat message!")
+                } catch (e: Throwable) {
+                    // 分片被截断、频道被别的插件复用等异常不应该冒泡到 Netty 线程，
+                    // 否则一条坏包就可能把整条连接上的后续消息一起带走 (#411)
+                    debug("Failed to read proxy trchat message: ${e.message}")
                 }
             }
         }
@@ -282,8 +289,10 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
                     if (data.isCompleted) {
                         data.buildPacket()?.let(::execute)
                     }
-                } catch (e: IOException) {
-                    e.print("Failed to read proxy trchat message!")
+                } catch (e: Throwable) {
+                    // 分片被截断、频道被别的插件复用等异常不应该冒泡到 Netty 线程，
+                    // 否则一条坏包就可能把整条连接上的后续消息一起带走 (#411)
+                    debug("Failed to read proxy trchat message: ${e.message}")
                 }
             }
         }

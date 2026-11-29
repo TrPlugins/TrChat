@@ -24,6 +24,41 @@ public class Message {
     private final List<MessagePacket> messages = Lists.newCopyOnWriteArrayList();
 
     /**
+     * 记录一个分片。
+     * <p>
+     * 同一分片可能被投递两次（监听器重复注册、代理重发、网络重传），此时必须只保留一份：
+     * 一旦出现重复下标，{@link #isCompleted(UUID)} 会永远判定不完整，整条消息就静默消失了 (#411)。
+     *
+     * @return 是否为新的分片
+     */
+    public synchronized boolean add(MessagePacket packet) {
+        for (MessagePacket existing : messages) {
+            if (existing.getIndex() == packet.getIndex()) {
+                return false;
+            }
+        }
+        messages.add(packet);
+        return true;
+    }
+
+    /**
+     * 已收到的分片数量
+     */
+    public int size() {
+        return messages.size();
+    }
+
+    /**
+     * 消息应包含的分片总数，尚未收到任何分片时为 -1
+     */
+    public int getExpectedTotal() {
+        for (MessagePacket packet : messages) {
+            return packet.getTotal();
+        }
+        return -1;
+    }
+
+    /**
      * 构建为可读取的通讯内容
      */
     @NotNull
