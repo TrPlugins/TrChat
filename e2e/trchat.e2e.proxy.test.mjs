@@ -96,3 +96,47 @@ test('大小写不同的玩家名也能私聊', async () => {
   const line = await waitForChat(world.guest, guestSince, (message) => message.includes(text), '大小写不同也能送达');
   assert.ok(line.message.includes(text), line.message);
 });
+
+// #411：连续快速发送时，部分消息会「卡没」。代理控制台也会打印转发的消息，
+// 所以分两段观察：先看消息有没有到代理，再看代理转发回来的有没有到客户端。
+test('连续快速发送的跨服消息不丢失', async () => {
+  const tag = marker('burst');
+  const count = Number(process.env.TRCHAT_BURST_COUNT ?? 12);
+  const texts = Array.from({ length: count }, (_, index) => tag + '-' + index);
+  const guestSince = world.guest.lastSeq;
+  for (const text of texts) {
+    await world.operator.chat('!all ' + text);
+  }
+  await sleep(4000);
+
+  const proxyLines = world.startupLines.filter((line) => line.includes('[proxy]') && line.includes(tag));
+  const missingOnProxy = texts.filter((text) => !proxyLines.some((line) => line.includes(text)));
+  const received = world.guest.chatSince(guestSince).map((entry) => entry.message);
+  const missingOnClient = texts.filter((text) => !received.some((line) => line.includes(text)));
+
+  assert.deepEqual(
+    missingOnProxy,
+    [],
+    '这些消息没有到达代理，说明卡在子服 → 代理这一段：' + JSON.stringify(missingOnProxy) + '\n代理日志：' + JSON.stringify(proxyLines)
+  );
+  assert.deepEqual(
+    missingOnClient,
+    [],
+    '这些消息到了代理但没到客户端，说明卡在代理 → 子服 → 客户端这一段：' + JSON.stringify(missingOnClient) + '\n客户端收到：' + JSON.stringify(received.filter((line) => line.includes(tag)))
+  );
+});
+
+// 大组件（前缀带 36KB 悬停）必然分片，单独验证分片链路
+test('大组件跨服消息能完成分片并送达', async () => {
+  const texts = Array.from({ length: 3 }, () => marker('big'));
+  const guestSince = world.guest.lastSeq;
+  for (const text of texts) {
+    await world.operator.command('e2e-big ' + text);
+  }
+  await sleep(4000);
+  const proxyLines = world.startupLines.filter((line) => line.includes('[proxy]') && texts.some((text) => line.includes(text)));
+  const received = world.guest.chatSince(guestSince).map((entry) => entry.message);
+  const missingOnClient = texts.filter((text) => !received.some((line) => line.includes(text)));
+  assert.equal(proxyLines.length >= texts.length, true, '代理应收到全部大消息，实际：' + JSON.stringify(proxyLines));
+  assert.deepEqual(missingOnClient, [], '大组件消息未送达：' + JSON.stringify(missingOnClient));
+});

@@ -218,8 +218,13 @@ fun main() {
 
     val lossPackets = splitPackets(large).filterIndexed { index, _ -> index != 1 }
     check("loss detected", false, reassemble(lossPackets).isCompleted())
+    // #411: 同一分片被投递两次（监听器重复注册 / 代理重发）不能让整条消息永远凑不齐
     val duplicatePackets = splitPackets(large)
-    check("duplicate detected", false, reassemble(duplicatePackets + duplicatePackets[0]).isCompleted())
+    val deduped = reassemble(listOf(duplicatePackets[0], duplicatePackets[0]) + duplicatePackets.drop(1))
+    check("duplicate fragment does not block completion", true, deduped.isCompleted())
+    check("duplicate fragment kept out of payload", large.toList(), deduped.build().toList())
+    val reversedPackets = splitPackets(large)
+    check("out-of-order fragments assembled", large.toList(), reassemble(reversedPackets.reversed()).build().toList())
     val completePackets = splitPackets(large)
     check("complete message accepted", true, reassemble(completePackets).isCompleted())
     check("delayed duplicate ignored", false, MessageReader.read(completePackets[0]).isCompleted())

@@ -183,7 +183,7 @@ async function writeBackendConfig(dir, serverName) {
 
   const source = join(root, 'project', 'runtime-bukkit', 'src', 'main', 'resources', 'settings.yml');
   const settings = await readFile(source, 'utf8');
-  for (const marker of ["  Cooldown: '2.0s'", '  Check-Update: true', "  Depend-Expansions: ['player', 'server']", '  Proxy: AUTO', "  Server-Name: ''", '  Receive-Server-Permission: false']) {
+  for (const marker of ["  Cooldown: '2.0s'", '  Check-Update: true', "  Depend-Expansions: ['player', 'server']", '  Proxy: AUTO', "  Server-Name: ''", '  Receive-Server-Permission: false', '  Component-Max-Length: 32700']) {
     if (!settings.includes(marker)) throw new Error('settings.yml 默认值已变化，无法准备跨服测试环境：缺少 ' + marker);
   }
   await writeFile(
@@ -195,6 +195,8 @@ async function writeBackendConfig(dir, serverName) {
       .replace('  Proxy: AUTO', '  Proxy: true')
       .replace("  Server-Name: ''", `  Server-Name: '${serverName}'`)
       .replace('  Receive-Server-Permission: false', '  Receive-Server-Permission: true')
+      // #411 的反馈里把上限调到了 327660 才发得出消息，说明他们的消息体很大（跨服要分片）
+      .replace('  Component-Max-Length: 32700', '  Component-Max-Length: 327660')
   );
   await writeFile(join(pluginData, 'filter.yml'), `Enable:\n  Chat: true\n  Sign: false\n  Anvil: false\nCloud-Thesaurus:\n  Enabled: false\n  Ignored: []\n  Urls: []\nLocal:\n  - censorword\nNormalize-Fancy-Text: false\nIgnored-Punctuations: []\nWhiteList: []\nReplacement: '*'\n`);
 
@@ -204,6 +206,8 @@ async function writeBackendConfig(dir, serverName) {
   }
   await writeFile(join(pluginData, 'channels', 'Normal.yml'), `Options:\n  Target: ALL\n  Always-Listen: true\n  Proxy: false\nBindings:\n  Command: ['e2e-normal']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&a[E2E] '\n    msg:\n      default-color: '&f'\n      special-char:\n        enabled: false\n`);
   await writeFile(join(pluginData, 'channels', 'Global.yml'), `Options:\n  Proxy: true\n  Force-Proxy: true\n  Double-Transfer: true\n  Always-Listen: true\nBindings:\n  Prefix: ['!all']\n  Command: ['global', 'all', 'shout']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&e[Global] '\n    msg:\n      default-color: '&f'\n      special-char:\n        enabled: false\n`);
+  // 大组件频道：prefix 带一个约 36KB 的悬停，跨服发送时必然要走分片（#411）
+  await writeFile(join(pluginData, 'channels', 'Big.yml'), `Options:\n  Proxy: true\n  Force-Proxy: true\n  Double-Transfer: true\nBindings:\n  Command: ['e2e-big']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&e[Big] '\n        hover: '${'x'.repeat(36000)}'\n    msg:\n      default-color: '&f'\n      special-char:\n        enabled: false\n`);
 }
 
 export class TrChatProxyWorld {
