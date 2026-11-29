@@ -97,15 +97,24 @@ export class TrChatWorld {
   startupErrors = [];
   startupLines = [];
 
+  /**
+   * @param {{ dir?: string, prepare?: (pluginData: string, dir: string) => Promise<void> | void }} [options]
+   *   dir 为 e2e 下的专用子目录名（如 '.server-mysql'），prepare 在启动服务端前拿到插件目录，
+   *   用来替换数据库等与具体场景相关的配置。
+   */
+  constructor(options = {}) {
+    this.options = options;
+  }
+
   async start() {
     const jar = await pluginJar();
     const papi = await placeholderApiJar();
     const e2eRoot = join(root, 'e2e');
     const dir = process.env.TRCHAT_E2E_DIR
       ? resolve(root, process.env.TRCHAT_E2E_DIR)
-      : join(e2eRoot, '.server-' + VERSION.replace(/[^a-zA-Z0-9.-]/g, '_'));
+      : join(e2eRoot, this.options.dir ?? '.server-' + VERSION.replace(/[^a-zA-Z0-9.-]/g, '_'));
     if (dirname(dir) !== e2eRoot || !basename(dir).startsWith('.server-')) {
-      throw new Error('TRCHAT_E2E_DIR 必须是专用 e2e/.server-* 子目录，以防误删服务器数据');
+      throw new Error('TRCHAT_E2E_DIR / dir 必须是专用 e2e/.server-* 子目录，以防误删服务器数据');
     }
     const pluginData = join(dir, 'plugins', 'TrChat');
     const channelData = join(pluginData, 'channels');
@@ -132,6 +141,7 @@ export class TrChatWorld {
     await writeFile(normalPath, `Options:\n  Target: ALL\n  Always-Listen: true\nBindings:\n  Command: ['e2e-normal']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&a[E2E] '\n    msg:\n      default-color: '&f'\n      special-char:\n        enabled: false\n`);
     const globalPath = join(channelData, 'Global.yml');
     await writeFile(globalPath, `Options:\n  Target: ALL\n  Always-Listen: true\n  Proxy: false\n  Force-Proxy: false\nBindings:\n  Prefix: ['!all']\n  Command: ['global']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&e[Global] '\n    msg:\n      default-color: '&f'\n      special-char:\n        enabled: false\n`);
+    await this.options.prepare?.(pluginData, dir);
     this.server = await startPaperServer({
       dir,
       version: VERSION,
