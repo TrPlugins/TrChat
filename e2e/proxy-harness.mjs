@@ -206,6 +206,8 @@ async function writeBackendConfig(dir, serverName, options = {}) {
   }
   await writeFile(join(pluginData, 'channels', 'Normal.yml'), `Options:\n  Target: ALL\n  Always-Listen: true\n  Proxy: false\nBindings:\n  Command: ['e2e-normal']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&a[E2E] '\n    msg:\n      default-color: '&f'\n      special-char:\n        enabled: false\n`);
   await writeFile(join(pluginData, 'channels', 'Global.yml'), `Options:\n  Proxy: true\n  Force-Proxy: true\n  Double-Transfer: true\n  Always-Listen: true\nBindings:\n  Prefix: ['!all']\n  Command: ['global', 'all', 'shout']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&e[Global] '\n    msg:\n      default-color: '&f'\n      special-char:\n        enabled: false\n`);
+  // 关闭 Double-Transfer：由代理直接把消息发给客户端，不经过子服（#282 的代理直投分支）
+  await writeFile(join(pluginData, 'channels', 'NoDouble.yml'), `Options:\n  Proxy: true\n  Force-Proxy: true\n  Double-Transfer: false\nBindings:\n  Command: ['e2e-nodouble']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&d[NoDouble] '\n    msg:\n      default-color: '&f'\n      special-char:\n        enabled: false\n`);
   // 大组件频道：prefix 带一个约 36KB 的悬停，跨服发送时必然要走分片（#411）
   await writeFile(join(pluginData, 'channels', 'Big.yml'), `Options:\n  Proxy: true\n  Force-Proxy: true\n  Double-Transfer: true\nBindings:\n  Command: ['e2e-big']\nFormats:\n  - condition: null\n    priority: 100\n    prefix:\n      channel:\n        text: '&e[Big] '\n        hover: '${'x'.repeat(36000)}'\n    msg:\n      default-color: '&f'\n      special-char:\n        enabled: false\n`);
 }

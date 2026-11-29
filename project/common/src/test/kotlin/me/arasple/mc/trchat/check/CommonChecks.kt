@@ -4,6 +4,8 @@ import me.arasple.mc.trchat.module.internal.filter.Filter
 import me.arasple.mc.trchat.util.parseString
 import me.arasple.mc.trchat.util.itemHoverFamily
 import me.arasple.mc.trchat.util.needsItemHoverStrip
+import me.arasple.mc.trchat.util.needsItemHoverStripForProtocol
+import me.arasple.mc.trchat.util.protocolItemHoverFamily
 import me.arasple.mc.trchat.util.sanitizeComponentJson
 import me.arasple.mc.trchat.util.stripItemHoverJson
 import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
@@ -268,6 +270,21 @@ fun main() {
     check("no strip from old sender to modern server", false, needsItemHoverStrip(0, 11605))
     check("no strip within same family", false, needsItemHoverStrip(11605, 12001))
     check("strip across families", true, needsItemHoverStrip(12005, 11605))
+
+    // #282: 关闭 Double-Transfer 时由代理直接投递，只能按客户端协议号判断
+    check("protocol family 1.8", 0, protocolItemHoverFamily(47))
+    check("protocol family 1.15.2", 0, protocolItemHoverFamily(578))
+    check("protocol family 1.16", 1, protocolItemHoverFamily(735))
+    check("protocol family 1.20.4", 1, protocolItemHoverFamily(765))
+    check("protocol family 1.20.5", 2, protocolItemHoverFamily(766))
+    check("protocol family 1.21.8", 2, protocolItemHoverFamily(772))
+    check("unknown protocol family", -1, protocolItemHoverFamily(0))
+    check("strip for legacy client", true, needsItemHoverStripForProtocol(12005, 47))
+    check("no strip for same family client", false, needsItemHoverStripForProtocol(12005, 769))
+    check("strip from middle sender to legacy client", true, needsItemHoverStripForProtocol(11605, 578))
+    check("strip for unknown sender to legacy client", true, needsItemHoverStripForProtocol(0, 47))
+    check("no strip for unknown sender to modern client", false, needsItemHoverStripForProtocol(0, 735))
+    check("unknown protocol never strips", false, needsItemHoverStripForProtocol(12005, 0))
 
     // #419: 跨服玩家名单按子服分组，不能因为端口相同、上报顺序不同而互相覆盖
     val index = ProxyNameIndex()

@@ -1,11 +1,33 @@
 // 跨服主链路的共用用例：Paper 双服与 Folia 混合服都跑这一套，保证两种后端行为一致。
 import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { GUEST_NAME, OP_NAME, sleep, until, waitForChat } from './harness.mjs';
 import { STRANGER_NAME } from './proxy-harness.mjs';
 
 export function runProxySuite(world) {
   const marker = (kind) => 'trchat-proxy-' + kind + '-' + Array.from({ length: 12 }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
+  // Receive-Server-Permission 在群组端判断，而子服的 OP / LuckPerms 在群组端不可见，
+  // 临时关掉它才能单独验证「关闭 Double-Transfer 后由代理直投」这条路径。
+  async function setReceiveServerPermission(enabled) {
+    for (const server of Object.values(world.servers)) {
+      const file = join(server.dir, 'plugins', 'TrChat', 'settings.yml');
+      const text = await readFile(file, 'utf8');
+      const updated = text
+        .split('\n')
+        .map((line) => {
+          const trimmed = line.trimStart();
+          if (!trimmed.startsWith('Receive-Server-Permission:')) return line;
+          return line.slice(0, line.length - trimmed.length) + 'Receive-Server-Permission: ' + enabled;
+        })
+        .join('\n');
+      if (updated === text) throw new Error('settings.yml 缺少 Receive-Server-Permission');
+      await writeFile(file, updated);
+      await server.run('trchat reload', /./, 10_000).catch(() => undefined);
+    }
+    await sleep(1_500);
+  }
 
   before(async () => world.start(), { timeout: 900_000 });
   after(async () => world.stop(), { timeout: 180_000 });
@@ -139,5 +161,22 @@ export function runProxySuite(world) {
     const missingOnClient = texts.filter((text) => !received.some((line) => line.includes(text)));
     assert.equal(proxyLines.length >= texts.length, true, '代理应收到全部大消息，实际：' + JSON.stringify(proxyLines));
     assert.deepEqual(missingOnClient, [], '大组件消息未送达：' + JSON.stringify(missingOnClient));
+  });
+
+  // 关闭 Double-Transfer 时，消息由代理直接发给客户端，不经过子服，走的是另一条投递分支。
+  test('关闭 Double-Transfer 时跨服消息仍送达且不重复', async () => {
+    await setReceiveServerPermission(false);
+    try {
+      const text = marker('nodouble');
+      const guestSince = world.guest.lastSeq;
+      await world.operator.command('e2e-nodouble ' + text);
+      const line = await waitForChat(world.guest, guestSince, (message) => message.includes(text), '关闭 Double-Transfer 后跨服送达');
+      assert.ok(line.message.includes('[NoDouble]'), line.message);
+      await sleep(1000);
+      const received = world.guest.chatSince(guestSince).filter((entry) => entry.message.includes(text));
+      assert.equal(received.length, 1, '关闭 Double-Transfer 后不应重复：' + JSON.stringify(received.map((entry) => entry.message)));
+    } finally {
+      await setReceiveServerPermission(true);
+    }
   });
 }
