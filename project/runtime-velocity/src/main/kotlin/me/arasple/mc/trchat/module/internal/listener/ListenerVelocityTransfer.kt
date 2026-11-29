@@ -1,6 +1,8 @@
 package me.arasple.mc.trchat.module.internal.listener
 
 import me.arasple.mc.trchat.util.sanitizeComponentJson
+import me.arasple.mc.trchat.util.needsItemHoverStripForProtocol
+import me.arasple.mc.trchat.util.stripItemHoverJson
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.connection.PluginMessageEvent
 import com.velocitypowered.api.event.connection.PostLoginEvent
@@ -83,7 +85,8 @@ object ListenerVelocityTransfer {
         when (packet) {
             is ForwardPacket -> VelocityProxyManager.sendPacketToAll(packet)
             is BroadcastRawPacket -> {
-                val message = kotlin.runCatching { GsonComponentSerializer.gson().deserialize(sanitizeComponentJson(packet.raw)) }
+                val raw = sanitizeComponentJson(packet.raw)
+                val message = kotlin.runCatching { GsonComponentSerializer.gson().deserialize(raw) }
                     .getOrElse { LegacyComponentSerializer.legacySection().deserialize(packet.fallback) }
                 plugin.server.consoleCommandSource.sendMessage(message)
 
@@ -92,6 +95,12 @@ object ListenerVelocityTransfer {
                         packet.ports.isEmpty() || it.serverInfo.address.port in packet.ports
                     }
                 } else {
+                    // 关闭 Double-Transfer 时由代理直接发给客户端, 消息不经过子服,
+                    // 子服侧按版本剥物品悬停的处理不会生效, 这里按收件人协议号补上 (#282)
+                    val legacy by lazy {
+                        kotlin.runCatching { GsonComponentSerializer.gson().deserialize(stripItemHoverJson(raw)) }
+                            .getOrElse { LegacyComponentSerializer.legacySection().deserialize(packet.fallback) }
+                    }
                     plugin.server.allServers.forEach { server ->
                         if (packet.ports.isEmpty() || server.serverInfo.address.port in packet.ports) {
                             val ownPort = server.serverInfo.address.port.toString()
@@ -99,8 +108,9 @@ object ListenerVelocityTransfer {
                                 canReceiveBroadcast(packet, ownPort) { node -> receiver.hasPermission(node) }
                             }
                             receivers.forEach {
+                                val payload = if (needsItemHoverStripForProtocol(packet.sourceVersion, it.protocolVersion.protocol)) legacy else message
                                 // 单个玩家发包失败不应该连累同一子服的其他人 (#411)
-                                runCatching { it.sendIdentifiedMessage(Identity.identity(packet.uuid.toUUID()), message) }
+                                runCatching { it.sendIdentifiedMessage(Identity.identity(packet.uuid.toUUID()), payload) }
                                     .onFailure { error -> debug("Failed to deliver proxy message to ${it.username}: ${error.message}") }
                             }
                             if (packet.mentioned.isNotEmpty() && packet.senderName.isNotEmpty()) {

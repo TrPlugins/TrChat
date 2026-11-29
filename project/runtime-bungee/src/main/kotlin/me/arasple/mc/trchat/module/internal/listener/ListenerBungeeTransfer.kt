@@ -1,6 +1,8 @@
 package me.arasple.mc.trchat.module.internal.listener
 
 import me.arasple.mc.trchat.util.sanitizeComponentJson
+import me.arasple.mc.trchat.util.needsItemHoverStripForProtocol
+import me.arasple.mc.trchat.util.stripItemHoverJson
 import me.arasple.mc.trchat.api.impl.BungeeComponentManager
 import me.arasple.mc.trchat.api.impl.BungeeProxyManager
 import me.arasple.mc.trchat.module.internal.TrChatBungee
@@ -82,7 +84,8 @@ object ListenerBungeeTransfer {
         when (packet) {
             is ForwardPacket -> BungeeProxyManager.sendPacketToAll(packet)
             is BroadcastRawPacket -> {
-                val message = kotlin.runCatching { Components.parseRaw(sanitizeComponentJson(packet.raw)) }
+                val raw = sanitizeComponentJson(packet.raw)
+                val message = kotlin.runCatching { Components.parseRaw(raw) }
                     .getOrElse { Components.text(packet.fallback) }
                 message.sendTo(console())
 
@@ -91,6 +94,12 @@ object ListenerBungeeTransfer {
                         packet.ports.isEmpty() || it.address.port in packet.ports
                     }
                 } else {
+                    // 关闭 Double-Transfer 时由代理直接发给客户端, 消息不经过子服,
+                    // 子服侧按版本剥物品悬停的处理不会生效, 这里按收件人协议号补上 (#282)
+                    val legacy by lazy {
+                        kotlin.runCatching { Components.parseRaw(stripItemHoverJson(raw)) }
+                            .getOrElse { Components.text(packet.fallback) }
+                    }
                     server<ProxyServer>().servers.forEach { (_, v) ->
                         if (packet.ports.isEmpty() || v.address.port in packet.ports) {
                             val ownPort = v.address.port.toString()
@@ -98,8 +107,10 @@ object ListenerBungeeTransfer {
                                 canReceiveBroadcast(packet, ownPort) { node -> receiver.hasPermission(node) }
                             }
                             receivers.forEach {
+                                val protocol = runCatching { it.pendingConnection.version }.getOrDefault(0)
+                                val payload = if (needsItemHoverStripForProtocol(packet.sourceVersion, protocol)) legacy else message
                                 // 单个玩家发包失败不应该连累同一子服的其他人 (#411)
-                                runCatching { BungeeComponentManager.sendComponent(it, message, packet.uuid) }
+                                runCatching { BungeeComponentManager.sendComponent(it, payload, packet.uuid) }
                                     .onFailure { error -> debug("Failed to deliver proxy message to ${it.name}: ${error.message}") }
                             }
                             if (packet.mentioned.isNotEmpty() && packet.senderName.isNotEmpty()) {

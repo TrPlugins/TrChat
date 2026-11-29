@@ -118,3 +118,29 @@ fun needsItemHoverStrip(sourceVersion: Int, localVersion: Int): Boolean {
     if (sourceVersion <= 0) return localVersion < 11600
     return itemHoverFamily(sourceVersion) != itemHoverFamily(localVersion)
 }
+
+/**
+ * 客户端协议号对应的物品悬停格式族。
+ *
+ * 735 = 1.16（`show_item` 从字符串改为对象），766 = 1.20.5（`tag` 改为 `components`）。
+ * 协议号未知（<= 0）时返回 -1，调用方应按「不改动」处理。
+ */
+fun protocolItemHoverFamily(protocol: Int): Int = when {
+    protocol <= 0 -> -1
+    protocol < 735 -> 0
+    protocol < 766 -> 1
+    else -> 2
+}
+
+/**
+ * 代理直接投递消息时，是否需要按收件人的客户端版本剥掉物品悬停。
+ *
+ * 频道关闭 `Double-Transfer` 后消息由群组端直接发给客户端，不经过子服，
+ * 子服侧按版本处理的那一层不会生效，只能在代理这一层按协议号判断 (#282)。
+ */
+fun needsItemHoverStripForProtocol(sourceVersion: Int, protocol: Int): Boolean {
+    val target = protocolItemHoverFamily(protocol)
+    if (target < 0) return false
+    if (sourceVersion <= 0) return target == 0
+    return itemHoverFamily(sourceVersion) != target
+}
