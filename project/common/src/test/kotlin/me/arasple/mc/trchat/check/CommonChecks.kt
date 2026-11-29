@@ -1,6 +1,9 @@
 package me.arasple.mc.trchat.check
 
 import me.arasple.mc.trchat.module.internal.filter.Filter
+import me.arasple.mc.trchat.util.DatabaseFailure
+import me.arasple.mc.trchat.util.classifyDatabaseFailure
+import me.arasple.mc.trchat.util.modernMySQLDriver
 import me.arasple.mc.trchat.util.parseString
 import me.arasple.mc.trchat.util.itemHoverFamily
 import me.arasple.mc.trchat.util.needsItemHoverStrip
@@ -285,6 +288,28 @@ fun main() {
     check("strip for unknown sender to legacy client", true, needsItemHoverStripForProtocol(0, 47))
     check("no strip for unknown sender to modern client", false, needsItemHoverStripForProtocol(0, 735))
     check("unknown protocol never strips", false, needsItemHoverStripForProtocol(12005, 0))
+
+    // #450 / #508: 老 datasource.yml 里的驱动类名与失败原因归类
+    check("legacy mysql driver upgraded", "com.mysql.cj.jdbc.Driver", modernMySQLDriver("com.mysql.jdbc.Driver"))
+    check("legacy driver case insensitive", "com.mysql.cj.jdbc.Driver", modernMySQLDriver(" COM.MySQL.jdbc.Driver "))
+    check("modern driver untouched", null, modernMySQLDriver("com.mysql.cj.jdbc.Driver"))
+    check("blank driver untouched", null, modernMySQLDriver("   "))
+    check("null driver untouched", null, modernMySQLDriver(null))
+    check("legacy driver hint", DatabaseFailure.AUTHENTICATION,
+        classifyDatabaseFailure(listOf("java.sql.SQLException", "Client does not support authentication protocol requested by server")))
+    check("public key hint", DatabaseFailure.AUTHENTICATION,
+        classifyDatabaseFailure(listOf("java.sql.SQLException", "Public Key Retrieval is not allowed")))
+    check("access hint", DatabaseFailure.ACCESS,
+        classifyDatabaseFailure(listOf("java.sql.SQLException", "Access denied for user 'root'@'localhost'")))
+    check("unknown database hint", DatabaseFailure.ACCESS,
+        classifyDatabaseFailure(listOf("java.sql.SQLException", "Unknown database 'trchat'")))
+    check("network hint", DatabaseFailure.NETWORK,
+        classifyDatabaseFailure(listOf("com.zaxxer.hikari.pool.HikariPool",
+            "Failed to initialize pool: Communications link failure")))
+    check("driver hint", DatabaseFailure.DRIVER,
+        classifyDatabaseFailure(listOf("java.sql.SQLException", "No suitable driver found for jdbc:mysql://localhost")))
+    check("unknown failure ignored", null, classifyDatabaseFailure(listOf("java.lang.IllegalStateException", "unavailable")))
+    check("empty failure ignored", null, classifyDatabaseFailure(emptyList()))
 
     // #419: 跨服玩家名单按子服分组，不能因为端口相同、上报顺序不同而互相覆盖
     val index = ProxyNameIndex()
