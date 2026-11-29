@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { Client, ensureJava, resolvePaths, startPaperServer } from '@bkm016/calcite';
+import { startFoliaServer } from './folia-harness.mjs';
 import { GUEST_NAME, OP_NAME, VERSION, placeholderApiJar, pluginJar, sleep, until } from './harness.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -168,7 +169,7 @@ enabled = false
   };
 }
 
-async function writeBackendConfig(dir, serverName) {
+async function writeBackendConfig(dir, serverName, options = {}) {
   await mkdir(join(dir, 'config'), { recursive: true });
   await writeFile(join(dir, 'config', 'paper-global.yml'), `proxies:
   velocity:
@@ -186,18 +187,17 @@ async function writeBackendConfig(dir, serverName) {
   for (const marker of ["  Cooldown: '2.0s'", '  Check-Update: true', "  Depend-Expansions: ['player', 'server']", '  Proxy: AUTO', "  Server-Name: ''", '  Receive-Server-Permission: false', '  Component-Max-Length: 32700']) {
     if (!settings.includes(marker)) throw new Error('settings.yml 默认值已变化，无法准备跨服测试环境：缺少 ' + marker);
   }
-  await writeFile(
-    join(pluginData, 'settings.yml'),
-    settings
-      .replace('  Check-Update: true', '  Check-Update: false')
-      .replace("  Cooldown: '2.0s'", "  Cooldown: '0s'")
-      .replace("  Depend-Expansions: ['player', 'server']", '  Depend-Expansions: []')
-      .replace('  Proxy: AUTO', '  Proxy: true')
-      .replace("  Server-Name: ''", `  Server-Name: '${serverName}'`)
-      .replace('  Receive-Server-Permission: false', '  Receive-Server-Permission: true')
-      // #411 的反馈里把上限调到了 327660 才发得出消息，说明他们的消息体很大（跨服要分片）
-      .replace('  Component-Max-Length: 32700', '  Component-Max-Length: 327660')
-  );
+  let prepared = settings
+    .replace('  Check-Update: true', '  Check-Update: false')
+    .replace("  Cooldown: '2.0s'", "  Cooldown: '0s'")
+    .replace("  Depend-Expansions: ['player', 'server']", '  Depend-Expansions: []')
+    .replace("  Server-Name: ''", `  Server-Name: '${serverName}'`)
+    .replace('  Receive-Server-Permission: false', '  Receive-Server-Permission: true')
+    // #411 的反馈里把上限调到了 327660 才发得出消息，说明他们的消息体很大（跨服要分片）
+    .replace('  Component-Max-Length: 32700', '  Component-Max-Length: 327660');
+  // 保留 AUTO 时让插件自己识别代理（#501 的反馈就是 AUTO，Folia 上识别失败会直接变成「无跨服」）
+  if (!options.autoProxy) prepared = prepared.replace('  Proxy: AUTO', '  Proxy: true');
+  await writeFile(join(pluginData, 'settings.yml'), prepared);
   await writeFile(join(pluginData, 'filter.yml'), `Enable:\n  Chat: true\n  Sign: false\n  Anvil: false\nCloud-Thesaurus:\n  Enabled: false\n  Ignored: []\n  Urls: []\nLocal:\n  - censorword\nNormalize-Fancy-Text: false\nIgnored-Punctuations: []\nWhiteList: []\nReplacement: '*'\n`);
 
   const sourceChannels = join(root, 'project', 'runtime-bukkit', 'src', 'main', 'resources', 'channels');
@@ -211,13 +211,29 @@ async function writeBackendConfig(dir, serverName) {
 }
 
 export class TrChatProxyWorld {
-  constructor() {
+  /**
+   * @param {{ folia?: string[], autoProxy?: string[] }} [options] `folia` 指定哪些子服用 Folia 启动（如 ['survival']），
+   *   也可以用环境变量 `TRCHAT_PROXY_FOLIA=survival` 或 `=1`（两个子服都用 Folia）；
+   *   `autoProxy` 让指定的子服保留 `Proxy: AUTO`，由插件自己识别代理。
+   */
+  constructor(options = {}) {
     this.servers = {};
     this.clients = {};
     this.proxy = null;
     this.enabled = { lobby: false, survival: false, proxy: false };
     this.startupErrors = [];
     this.startupLines = [];
+    // startupLines 会在跑用例时被后续日志挤掉，启动阶段的关键行单独留一份
+    this.backendLines = { lobby: [], survival: [] };
+    // 代理类型识别行可能出现在很后面（TabooLib 运行时要先下载依赖），单独收集
+    this.proxyLines = { lobby: [], survival: [] };
+    this.foliaBackends = new Set(
+      options.folia ??
+        (process.env.TRCHAT_PROXY_FOLIA === '1'
+          ? ['lobby', 'survival']
+          : (process.env.TRCHAT_PROXY_FOLIA ?? '').split(',').map((name) => name.trim()).filter(Boolean))
+    );
+    this.autoProxy = new Set(options.autoProxy ?? []);
   }
 
   async start() {
@@ -226,50 +242,55 @@ export class TrChatProxyWorld {
     const velocity = await velocityJar();
 
     const e2eRoot = join(root, 'e2e');
+    const suffix = this.foliaBackends.size ? '.folia-' + VERSION.replace(/[^a-zA-Z0-9.-]/g, '_') : '.proxy-' + VERSION.replace(/[^a-zA-Z0-9.-]/g, '_');
     const dir = process.env.TRCHAT_PROXY_E2E_DIR
       ? resolve(root, process.env.TRCHAT_PROXY_E2E_DIR)
-      : join(e2eRoot, '.proxy-' + VERSION.replace(/[^a-zA-Z0-9.-]/g, '_'));
-    if (dirname(dir) !== e2eRoot || !basename(dir).startsWith('.proxy-')) {
-      throw new Error('TRCHAT_PROXY_E2E_DIR 必须是专用 e2e/.proxy-* 子目录，以防误删服务器数据');
+      : join(e2eRoot, suffix);
+    if (dirname(dir) !== e2eRoot || !/^\.(proxy|folia)-/.test(basename(dir))) {
+      throw new Error('TRCHAT_PROXY_E2E_DIR 必须是专用 e2e/.proxy-* 或 e2e/.folia-* 子目录，以防误删服务器数据');
     }
 
     const lobbyPort = await freePort();
     const survivalPort = await freePort();
     const proxyPort = await freePort();
-    await writeBackendConfig(join(dir, 'lobby'), 'lobby');
-    await writeBackendConfig(join(dir, 'survival'), 'survival');
+    // Calcite 与 Folia 启动器在「版本标记缺失/不匹配」时会删掉 config/，而 Velocity 的转发密钥
+    // 就写在 config/paper-global.yml 里；目录是我们专用的、版本号已经体现在目录名上，先写标记跳过这次清理。
+    for (const name of ['lobby', 'survival']) {
+      const backendDir = join(dir, name);
+      await mkdir(backendDir, { recursive: true });
+      await writeFile(join(backendDir, this.foliaBackends.has(name) ? '.folia-version' : '.calcite-version'), VERSION);
+    }
+    await writeBackendConfig(join(dir, 'lobby'), 'lobby', { autoProxy: this.autoProxy.has('lobby') });
+    await writeBackendConfig(join(dir, 'survival'), 'survival', { autoProxy: this.autoProxy.has('survival') });
 
     const onBackendLine = (name, line) => {
       this.startupLines.push(`[${name}] ${line}`);
       if (this.startupLines.length > 300) this.startupLines.shift();
+      if (this.backendLines[name]?.length < 120) this.backendLines[name].push(line);
+      if (/已支持 .*通讯|无跨服支持|Hooked .*chat support|No proxy support/i.test(line)) {
+        this.proxyLines[name].push(line);
+      }
       if (process.env.TRCHAT_E2E_VERBOSE) console.log(`[${name}] ${line}`);
       if (/Enabling TrChat(?:\s|$)/i.test(line)) this.enabled[name] = true;
       if (/(Could not load plugin.*TrChat|Error occurred while enabling TrChat|Failed to load.*TrChat)/i.test(line)) {
         this.startupErrors.push(`[${name}] ${line}`);
       }
     };
-    const [lobby, survival] = await Promise.all([
-      startPaperServer({
-        dir: join(dir, 'lobby'),
+    const start = (name, port) => {
+      const common = {
+        dir: join(dir, name),
         version: VERSION,
-        port: lobbyPort,
+        port,
         operators: [OP_NAME, GUEST_NAME],
         keepWorld: true,
-        via: false,
         plugins: [papi, jar],
-        onLine: (line) => onBackendLine('lobby', line),
-      }),
-      startPaperServer({
-        dir: join(dir, 'survival'),
-        version: VERSION,
-        port: survivalPort,
-        operators: [OP_NAME, GUEST_NAME],
-        keepWorld: true,
-        via: false,
-        plugins: [papi, jar],
-        onLine: (line) => onBackendLine('survival', line),
-      }),
-    ]);
+        onLine: (line) => onBackendLine(name, line),
+      };
+      return this.foliaBackends.has(name)
+        ? startFoliaServer(common)
+        : startPaperServer({ ...common, via: false });
+    };
+    const [lobby, survival] = await Promise.all([start('lobby', lobbyPort), start('survival', survivalPort)]);
     this.servers = { lobby, survival };
 
     const java = await ensureJava(resolvePaths(), 25);

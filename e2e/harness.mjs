@@ -16,7 +16,8 @@ const proxyUrl = process.env.HTTPS_PROXY ?? process.env.https_proxy ?? process.e
 if (proxyUrl) setGlobalDispatcher(new ProxyAgent(proxyUrl));
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const VERSION = '26.2';
+// 默认跟 gradle.properties 的构建目标一致；跨版本回归时可以用 TRCHAT_E2E_VERSION 覆盖（如 1.21.8）
+export const VERSION = process.env.TRCHAT_E2E_VERSION ?? '26.2';
 export const OP_NAME = 'TrChatTester';
 export const GUEST_NAME = 'TrChatGuest';
 const PAPI_VERSION = '2.12.3';
