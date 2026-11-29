@@ -1,7 +1,7 @@
 // 真实验证 TrChat 在 Paper/Minecraft 26.2 上对客户端可见的聊天行为。
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { GUEST_NAME, TrChatWorld, VERSION, waitForChat } from './harness.mjs';
+import { GUEST_NAME, OP_NAME, TrChatWorld, VERSION, sleep, waitForChat } from './harness.mjs';
 
 const world = new TrChatWorld();
 const marker = (kind) => 'trchat-e2e-' + kind + '-' + Array.from({ length: 18 }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
@@ -126,4 +126,31 @@ test('重载频道配置后客户端仍在线且频道可用', async () => {
   assert.ok(line.message.includes(text), line.message);
   assert.ok((await world.operator.state()).player, '操作者仍在线');
   assert.ok((await world.guest.state()).player, '访客仍在线');
+});
+
+// #282：展示物品的悬停组件在混版本群组服里会让收件客户端断线（1.8 解析不了新格式）。
+// 这里确认现代版本下功能正常、且两端客户端都不会被踢。
+test('空手展示物品不踢人', async () => {
+  // 测试服复用世界，先清空背包，确保真的空手
+  await world.server.command('clear ' + OP_NAME);
+  await sleep(500);
+  const text = marker('itemair');
+  const since = world.guest.lastSeq;
+  await world.operator.chat('[i] ' + text);
+  const line = await waitForChat(world.guest, since, (message) => message.includes(text), '空手展示消息送达');
+  assert.ok(line.message.includes('Air'), line.message);
+  assert.ok((await world.operator.state()).player, '发起者仍在线');
+  assert.ok((await world.guest.state()).player, '接收者仍在线');
+});
+
+test('展示真实物品不踢人', async () => {
+  await world.server.command('give ' + OP_NAME + ' minecraft:diamond_sword');
+  await sleep(1000);
+  const text = marker('itemheld');
+  const since = world.guest.lastSeq;
+  await world.operator.chat('[i] ' + text);
+  const line = await waitForChat(world.guest, since, (message) => message.includes(text), '物品展示消息送达');
+  assert.ok(line.message.toLowerCase().includes('diamond sword'), line.message);
+  assert.ok((await world.operator.state()).player, '发起者仍在线');
+  assert.ok((await world.guest.state()).player, '接收者仍在线');
 });

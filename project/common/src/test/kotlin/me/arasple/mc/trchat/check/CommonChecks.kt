@@ -2,7 +2,10 @@ package me.arasple.mc.trchat.check
 
 import me.arasple.mc.trchat.module.internal.filter.Filter
 import me.arasple.mc.trchat.util.parseString
+import me.arasple.mc.trchat.util.itemHoverFamily
+import me.arasple.mc.trchat.util.needsItemHoverStrip
 import me.arasple.mc.trchat.util.sanitizeComponentJson
+import me.arasple.mc.trchat.util.stripItemHoverJson
 import me.arasple.mc.trchat.util.proxy.BroadcastRawPacket
 import me.arasple.mc.trchat.util.proxy.ForwardPacket
 import me.arasple.mc.trchat.util.proxy.GlobalMutePacket
@@ -67,7 +70,7 @@ private fun legacyPacket(
     prefix: String = DEFAULT_SERVER_PERMISSION_PREFIX
 ): Array<String> = arrayOf(
     "BroadcastRaw", "id", "raw", "", "true", "", "fallback", "sender", "",
-    sourceName, sourcePort, enforce.toString(), prefix
+    sourceName, sourcePort, enforce.toString(), prefix, "0"
 )
 
 private fun splitPackets(fields: Array<String>): List<String> {
@@ -87,7 +90,7 @@ private fun broadcast(
     permissionPrefix: String = DEFAULT_SERVER_PERMISSION_PREFIX
 ): Array<String> = arrayOf(
     "BroadcastRaw", "uuid", raw, "perm", "true", "30001;30002",
-    "fallback", "sender", "a,b", sourceName, "30001", "true", permissionPrefix
+    "fallback", "sender", "a,b", sourceName, "30001", "true", permissionPrefix, "0"
 )
 
 fun main() {
@@ -175,7 +178,7 @@ fun main() {
     val packetCases: List<ProxyPacket> = listOf(
         packet!!,
         SendLangPacket("target", "Node", listOf("one", "two")),
-        SendPrivateRawPacket("to", "from", "raw", "fallback", "component"),
+        SendPrivateRawPacket("to", "from", "raw", "fallback", "component", 12005),
         UpdateNamesPacket("30001", "names", "display", "uuids"),
         UpdateAllNamesPacket("names", "display", "uuids"),
         RequestNamesPacket("30001"),
@@ -245,6 +248,26 @@ fun main() {
             .lowercase().contains("\"color\":\"reset\""))
     check("array payload handled", false,
         sanitizeComponentJson("""[{"text":"a","color":"reset"}]""").lowercase().contains("\"color\":\"reset\""))
+
+    // #282: 跨版本转发时剥掉物品悬停（1.8 客户端解析新格式会直接断线）
+    val itemHover = """{"text":"[item]","hoverEvent":{"action":"show_item","contents":{"id":"minecraft:stone","count":1}}}"""
+    check("item hover stripped", false, stripItemHoverJson(itemHover).contains("show_item"))
+    check("item hover text kept", true, stripItemHoverJson(itemHover).contains("[item]"))
+    val textHover = """{"text":"x","hoverEvent":{"action":"show_text","contents":"tip"}}"""
+    check("text hover kept", true, stripItemHoverJson(textHover).contains("show_text"))
+    val nestedHover = """{"text":"","extra":[{"text":"a","hoverEvent":{"action":"show_item","contents":"{id:1b}"}},{"text":"b","hoverEvent":{"action":"show_text","contents":"t"}}]}"""
+    val nestedStripped = stripItemHoverJson(nestedHover)
+    check("nested item hover stripped", false, nestedStripped.contains("show_item"))
+    check("nested text hover kept", true, nestedStripped.contains("show_text"))
+    check("component without item hover untouched", textHover, stripItemHoverJson(textHover))
+    check("non-json with show_item untouched", "plain-show_item", stripItemHoverJson("plain-show_item"))
+    check("hover family legacy", 0, itemHoverFamily(10800))
+    check("hover family middle", 1, itemHoverFamily(11605))
+    check("hover family modern", 2, itemHoverFamily(12005))
+    check("strip when old sender without version", true, needsItemHoverStrip(0, 10800))
+    check("no strip from old sender to modern server", false, needsItemHoverStrip(0, 11605))
+    check("no strip within same family", false, needsItemHoverStrip(11605, 12001))
+    check("strip across families", true, needsItemHoverStrip(12005, 11605))
 
     // #419: 跨服玩家名单按子服分组，不能因为端口相同、上报顺序不同而互相覆盖
     val index = ProxyNameIndex()
