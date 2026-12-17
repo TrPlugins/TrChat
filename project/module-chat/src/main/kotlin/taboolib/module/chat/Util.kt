@@ -59,11 +59,23 @@ fun String.parseToHexColor(): Int {
     }
     // RGB: 255,255,255
     if (contains(',')) {
-        return split(',').map { it.toIntOrNull() ?: 0 }.let { (r, g, b) -> (r shl 16) or (g shl 8) or b }
+        val parts = split(',')
+        if (parts.size >= 3) {
+            val r = (parts[0].trim().toIntOrNull() ?: 0).coerceIn(0, 255)
+            val g = (parts[1].trim().toIntOrNull() ?: 0).coerceIn(0, 255)
+            val b = (parts[2].trim().toIntOrNull() ?: 0).coerceIn(0, 255)
+            return (r shl 16) or (g shl 8) or b
+        }
     }
     // RGB: 255-255-255
     if (contains('-')) {
-        return split('-').map { it.toIntOrNull() ?: 0 }.let { (r, g, b) -> (r shl 16) or (g shl 8) or b }
+        val parts = split('-')
+        if (parts.size >= 3) {
+            val r = (parts[0].trim().toIntOrNull() ?: 0).coerceIn(0, 255)
+            val g = (parts[1].trim().toIntOrNull() ?: 0).coerceIn(0, 255)
+            val b = (parts[2].trim().toIntOrNull() ?: 0).coerceIn(0, 255)
+            return (r shl 16) or (g shl 8) or b
+        }
     }
     // NAMED: white
     val knownColor = StandardColors.match(this)
@@ -83,8 +95,14 @@ fun String.parseToHexColor(): Int {
  * 创建渐变颜色
  */
 fun String.toGradientColor(colors: List<Int>): String {
+    if (isEmpty() || colors.isEmpty()) {
+        return this
+    }
+    if (colors.size == 1) {
+        return "${HexColor.getColorCode(colors[0])}$this"
+    }
     // 每个颜色的长度
-    val step = ceil(length.toDouble() / (colors.size - 1)).toInt()
+    val step = ceil(length.toDouble() / (colors.size - 1)).toInt().coerceAtLeast(1)
     // 生成过渡颜色
     val gradientText = StringBuilder()
     forEachIndexed { index, c ->
