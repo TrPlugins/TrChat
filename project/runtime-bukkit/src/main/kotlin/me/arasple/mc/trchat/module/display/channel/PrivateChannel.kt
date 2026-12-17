@@ -10,7 +10,6 @@ import me.arasple.mc.trchat.module.display.channel.obj.ChannelSettings
 import me.arasple.mc.trchat.module.display.format.Format
 import me.arasple.mc.trchat.module.display.format.MsgComponent
 import me.arasple.mc.trchat.module.display.function.Function
-import me.arasple.mc.trchat.module.internal.TrChatBukkit
 import me.arasple.mc.trchat.module.internal.command.main.CommandReply
 import me.arasple.mc.trchat.module.internal.data.ChatLogs
 import me.arasple.mc.trchat.module.internal.data.PlayerData
@@ -24,7 +23,6 @@ import taboolib.common.platform.command.command
 import taboolib.common.platform.function.console
 import taboolib.common.platform.function.getProxyPlayer
 import taboolib.common.util.replaceWithOrder
-import taboolib.common.util.subList
 import taboolib.module.chat.ComponentText
 import taboolib.module.chat.Components
 import taboolib.module.lang.sendLang
@@ -55,10 +53,11 @@ class PrivateChannel(
     }
 
     override fun registerCommand() {
-        if (bindings.command.isNullOrEmpty() || commandsRegistered || TrChatBukkit.isActivated) return
+        val commandName = bindings.command?.firstOrNull() ?: return
+        if (commandName in registeredCommands) return
         command(
             name = bindings.command[0],
-            aliases = subList(bindings.command, 1),
+            aliases = bindings.command.drop(1),
             description = "TrChat channel $id",
             permission = "trchat.command.channel.${id.lowercase()}",
             permissionDefault = PermissionDefault.TRUE
@@ -112,6 +111,7 @@ class PrivateChannel(
                 sender.sendLang("Command-Not-Player")
             }
         }
+        registeredCommands.add(commandName)
     }
 
     /**

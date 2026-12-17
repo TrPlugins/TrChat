@@ -96,6 +96,7 @@ export class TrChatWorld {
   enabled = false;
   startupErrors = [];
   startupLines = [];
+  channelsDir;
 
   /**
    * @param {{ dir?: string, prepare?: (pluginData: string, dir: string) => Promise<void> | void }} [options]
@@ -118,6 +119,7 @@ export class TrChatWorld {
     }
     const pluginData = join(dir, 'plugins', 'TrChat');
     const channelData = join(pluginData, 'channels');
+    this.channelsDir = channelData;
     await rm(pluginData, { recursive: true, force: true });
     await mkdir(channelData, { recursive: true });
     await mkdir(join(pluginData, 'data'), { recursive: true });

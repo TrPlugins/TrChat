@@ -71,6 +71,9 @@ object Loader {
     }
 
     fun loadChannels(): Int {
+        // 6.5 的命令注册会把同一 tick 内的注销/重注册合并为下一 tick 单次同步，
+        // 因此 reload 时可以安全地增删或变更频道命令 (#522)
+        Channel.unregisterCommands()
         Channel.channels.values.forEach { it.unregister() }
         Channel.channels.clear()
 
@@ -82,9 +85,6 @@ object Loader {
 //            }
             loadChannel(it)
         }
-        // 首次加载完成后锁定命令注册, 后续 reload 不再改动 Bukkit 命令表 (#522)
-        Channel.markCommandsRegistered()
-
         // 关闭 Double-Transfer 的频道由群组端直接投递, Receive-Server-Permission 也随之在群组端判断:
         // 只授予子服 (LuckPerms / OP) 不会生效, 玩家会「莫名其妙收不到」(#282 / #501)
         if (Settings.receiveServerPermission && Channel.channels.values.any { it.settings.proxy && !it.settings.doubleTransfer }) {

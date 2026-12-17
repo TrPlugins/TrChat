@@ -9,7 +9,6 @@ import me.arasple.mc.trchat.module.display.channel.obj.*
 import me.arasple.mc.trchat.module.display.format.Format
 import me.arasple.mc.trchat.module.display.format.MsgComponent
 import me.arasple.mc.trchat.module.display.function.Function
-import me.arasple.mc.trchat.module.internal.TrChatBukkit
 import me.arasple.mc.trchat.module.internal.data.ChatLogs
 import me.arasple.mc.trchat.module.internal.service.Metrics
 import me.arasple.mc.trchat.util.*
@@ -20,8 +19,8 @@ import taboolib.common.platform.command.command
 import taboolib.common.platform.function.adaptPlayer
 import taboolib.common.platform.function.console
 import taboolib.common.platform.function.getProxyPlayer
+import taboolib.common.platform.function.unregisterCommand
 import taboolib.common.util.Strings
-import taboolib.common.util.subList
 import taboolib.module.chat.ComponentText
 import taboolib.module.chat.Components
 import taboolib.module.lang.sendLang
@@ -60,12 +59,13 @@ open class Channel(
     }
 
     open fun registerCommand() {
-        // 开服后不再注册频道命令: 命令改动必须重启服务端, 避免 reload 时
-        // 反复修改 Bukkit 命令表触发 Paper 异步命令构建的 ConcurrentModificationException (#522)
-        if (bindings.command.isNullOrEmpty() || commandsRegistered || TrChatBukkit.isActivated) return
+        // 6.5 的 BukkitCommand 会把同一 tick 内的注销/重注册合并到下一 tick 一次性同步，
+        // reload 时可以直接增删或变更频道命令，不再需要冻结命令表 (#522)
+        val commandName = bindings.command?.firstOrNull() ?: return
+        if (commandName in registeredCommands) return
         command(
             name = bindings.command[0],
-            aliases = subList(bindings.command, 1),
+            aliases = bindings.command.drop(1),
             description = "TrChat channel $id",
             permission = "trchat.command.channel.${id.lowercase()}",
             permissionDefault = PermissionDefault.TRUE
@@ -91,6 +91,7 @@ open class Channel(
                 sender.sendLang("Command-Not-Player")
             }
         }
+        registeredCommands.add(commandName)
     }
 
     open fun canListen(player: Player): Boolean {
@@ -367,13 +368,15 @@ open class Channel(
         val channels = mutableMapOf<String, Channel>()
 
         /**
-         * 命令是否已在开服时完成注册。reload 期间保持 true, 不再注册或注销任何命令。
+         * 当前已注册的频道命令主名称，reload 时先统一注销再按新配置重新注册。
          */
-        internal var commandsRegistered = false
-            private set
+        internal val registeredCommands = mutableSetOf<String>()
 
-        internal fun markCommandsRegistered() {
-            commandsRegistered = true
+        /** 注销全部已注册的频道命令，供 reload 时安全增删改频道命令。 */
+        internal fun unregisterCommands() {
+            if (registeredCommands.isEmpty()) return
+            registeredCommands.toList().forEach { runCatching { unregisterCommand(it) } }
+            registeredCommands.clear()
         }
 
         fun join(player: Player, channel: String, hint: Boolean = true): Boolean {

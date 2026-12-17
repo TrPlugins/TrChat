@@ -1,5 +1,7 @@
 // 真实验证 TrChat 在 Paper/Minecraft 26.2 上对客户端可见的聊天行为。
 import assert from 'node:assert/strict';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { GUEST_NAME, OP_NAME, TrChatWorld, VERSION, sleep, waitForChat } from './harness.mjs';
 
@@ -126,6 +128,60 @@ test('重载频道配置后客户端仍在线且频道可用', async () => {
   assert.ok(line.message.includes(text), line.message);
   assert.ok((await world.operator.state()).player, '操作者仍在线');
   assert.ok((await world.guest.state()).player, '访客仍在线');
+});
+
+// #522：6.5 的 BukkitCommand 会合并同一 tick 的命令同步，reload 期间可以安全地增删/改名频道命令。
+const hotChannel = (command, prefix) => [
+  'Options:',
+  '  Target: ALL',
+  '  Always-Listen: true',
+  'Bindings:',
+  `  Command: ['${command}']`,
+  'Formats:',
+  '  - condition: null',
+  '    priority: 100',
+  '    prefix:',
+  '      channel:',
+  `        text: '${prefix}'`,
+  '    msg:',
+  "      default-color: '&f'",
+  '      special-char:',
+  '        enabled: false',
+  '',
+].join('\n');
+
+test('reload 可热新增与改名频道命令', async () => {
+  const hotPath = join(world.channelsDir, 'Hot.yml');
+  await writeFile(hotPath, hotChannel('e2e-hot', '&b[HOT] '));
+  await world.operator.command('trchat reload');
+  // requestSync 在下一 tick 统一同步命令树，留出时间等命令在服务端生效
+  await sleep(300);
+  let text = marker('hotadd');
+  let since = world.guest.lastSeq;
+  await world.operator.command('e2e-hot ' + text);
+  let line = await waitForChat(world.guest, since, (message) => message.includes(text), '新增的频道命令在 reload 后生效');
+  assert.ok(line.message.includes('[HOT]'), line.message);
+
+  // 修改命令名后再次 reload：旧命令注销，新命令注册
+  await writeFile(hotPath, hotChannel('e2e-hot2', '&b[HOT2] '));
+  await world.operator.command('trchat reload');
+  await sleep(300);
+  text = marker('hotrename');
+  since = world.guest.lastSeq;
+  await world.operator.command('e2e-hot2 ' + text);
+  line = await waitForChat(world.guest, since, (message) => message.includes(text), '改名后的频道命令在 reload 后生效');
+  assert.ok(line.message.includes('[HOT2]'), line.message);
+
+  // 移除频道文件后 reload：命令被注销，不再向访客投递消息
+  await rm(hotPath);
+  await world.operator.command('trchat reload');
+  await sleep(300);
+  text = marker('hotremove');
+  since = world.guest.lastSeq;
+  await world.operator.command('e2e-hot2 ' + text);
+  await sleep(800);
+  assert.equal(world.guest.chatSince(since).some((entry) => entry.message.includes(text)), false, '已删除频道命令不应再发送消息');
+  assert.equal(world.enabled, true, 'reload 后 TrChat 仍保持启用');
 });
 
 // #282：展示物品的悬停组件在混版本群组服里会让收件客户端断线（1.8 解析不了新格式）。
