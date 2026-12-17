@@ -9,7 +9,6 @@ import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.event.EventPriority
 import taboolib.common.platform.event.SubscribeEvent
 import taboolib.common.util.replaceWithOrder
-import taboolib.common.util.subList
 import taboolib.platform.util.sendLang
 
 /**
@@ -40,7 +39,7 @@ object ListenerCommand {
         }?.value ?: return
 
         // 执行条件
-        val condition = controller.condition?.replaceWithOrder(*subList(command, 1).toTypedArray())
+        val condition = controller.condition?.replaceWithOrder(*command.drop(1).toTypedArray())
         if (condition != null && !condition.toCondition().eval(player)) {
             e.isCancelled =  true
             player.sendLang("Command-Controller-Deny")
@@ -56,7 +55,7 @@ object ListenerCommand {
         }
 
         // 执行跳转
-        val relocate = controller.relocate?.map { it.replaceWithOrder(*subList(command, 1).toTypedArray()) }
+        val relocate = controller.relocate?.map { it.replaceWithOrder(*command.drop(1).toTypedArray()) }
         if (relocate != null) {
             e.isCancelled = true
             relocate.forEach {

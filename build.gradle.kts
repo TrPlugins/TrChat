@@ -4,8 +4,15 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     java
-    id("io.izzel.taboolib") version "2.0.38"
+    id("io.izzel.taboolib") version "3.0.4"
     id("org.jetbrains.kotlin.jvm") version "2.4.10"
+}
+
+// 3.0.4 不再提供默认 TabooLib 版本，根项目也需显式声明
+taboolib {
+    version {
+        taboolib = "6.5.0-3d05d45"
+    }
 }
 
 subprojects {
@@ -16,6 +23,8 @@ subprojects {
     taboolib {
         env {
             install("basic-configuration")
+            // 6.3 由插件默认引入，3.0.4/6.5 需要显式声明
+            install("common-reflex", "common-legacy-api")
             install("incision")
             install(
                 BukkitHook,
@@ -38,12 +47,13 @@ subprojects {
             )
             install(JavaScript)
             install(Bukkit, BungeeCord, Velocity)
-            modules.remove("minecraft-chat")
+            // 3.0.4 起 modules 为 ListProperty，不能再直接 remove
+            modules.set(modules.get().filter { it != "minecraft-chat" })
             disableOnSkippedVersion = false
 //            disableOnUnsupportedVersion = false
         }
         version {
-            taboolib = "6.3.0-8f586e4"
+            taboolib = "6.5.0-3d05d45"
             coroutines = null
         }
     }

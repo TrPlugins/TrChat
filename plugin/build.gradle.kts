@@ -16,8 +16,8 @@ taboolib {
             name("ItemsAdder").with("bukkit").optional(true)
             name("Nova").with("bukkit").optional(true)
             name("SayanVanish").with("bukkit").optional(true)
-            name("Multiverse-Core").with("bukkit").loadafter(true)
-            name("Geyser-Spigot").with("bukkit").loadafter(true)
+            name("Multiverse-Core").with("bukkit").optional(true)
+            name("Geyser-Spigot").with("bukkit").optional(true)
         }
 //        version {
 //            isSkipKotlin = true

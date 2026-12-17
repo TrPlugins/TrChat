@@ -35,10 +35,11 @@ import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
 import org.bukkit.plugin.messaging.PluginMessageListener
 import org.bukkit.plugin.messaging.PluginMessageRecipient
+import taboolib.common.TabooLib
 import taboolib.common.platform.function.console
 import taboolib.common.platform.function.debug
 import taboolib.common.platform.function.getProxyPlayer
-import taboolib.common.util.subList
+import taboolib.common.runtime.ScopedContext
 import taboolib.common5.util.decodeBase64
 import taboolib.module.chat.ComponentText
 import taboolib.module.chat.Components
@@ -227,19 +228,22 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
 
         override fun onPluginMessageReceived(channel: String, player: Player, message: ByteArray) {
             if (channel == TRCHAT_CHANNEL) {
-                try {
-                    val data = MessageReader.read(message)
-                    if (data.isCompleted) {
-                        data.buildPacket()?.let {
-                            // 收不到跨服消息时, 打开 debug 就能确认包到底有没有到这一端 (#501)
-                            debug("Received proxy packet: ${it.type}")
-                            execute(it)
+                // 群组端回调由 Paper 直接调度，线程上没有 TabooLib 上下文（6.5 不再静默回退）
+                ScopedContext.runWith(TabooLib.callerContext()) {
+                    try {
+                        val data = MessageReader.read(message)
+                        if (data.isCompleted) {
+                            data.buildPacket()?.let {
+                                // 收不到跨服消息时, 打开 debug 就能确认包到底有没有到这一端 (#501)
+                                debug("Received proxy packet: ${it.type}")
+                                execute(it)
+                            }
                         }
+                    } catch (e: Throwable) {
+                        // 分片被截断、频道被别的插件复用等异常不应该冒泡到 Netty 线程，
+                        // 否则一条坏包就可能把整条连接上的后续消息一起带走 (#411)
+                        debug("Failed to read proxy trchat message: ${e.message}")
                     }
-                } catch (e: Throwable) {
-                    // 分片被截断、频道被别的插件复用等异常不应该冒泡到 Netty 线程，
-                    // 否则一条坏包就可能把整条连接上的后续消息一起带走 (#411)
-                    debug("Failed to read proxy trchat message: ${e.message}")
                 }
             }
         }
@@ -290,19 +294,22 @@ sealed interface BukkitProxyProcessor : PluginMessageListener {
 
         override fun onPluginMessageReceived(channel: String, player: Player, message: ByteArray) {
             if (channel == TRCHAT_INCOMING) {
-                try {
-                    val data = MessageReader.read(message)
-                    if (data.isCompleted) {
-                        data.buildPacket()?.let {
-                            // 收不到跨服消息时, 打开 debug 就能确认包到底有没有到这一端 (#501)
-                            debug("Received proxy packet: ${it.type}")
-                            execute(it)
+                // 群组端回调由 Paper 直接调度，线程上没有 TabooLib 上下文（6.5 不再静默回退）
+                ScopedContext.runWith(TabooLib.callerContext()) {
+                    try {
+                        val data = MessageReader.read(message)
+                        if (data.isCompleted) {
+                            data.buildPacket()?.let {
+                                // 收不到跨服消息时, 打开 debug 就能确认包到底有没有到这一端 (#501)
+                                debug("Received proxy packet: ${it.type}")
+                                execute(it)
+                            }
                         }
+                    } catch (e: Throwable) {
+                        // 分片被截断、频道被别的插件复用等异常不应该冒泡到 Netty 线程，
+                        // 否则一条坏包就可能把整条连接上的后续消息一起带走 (#411)
+                        debug("Failed to read proxy trchat message: ${e.message}")
                     }
-                } catch (e: Throwable) {
-                    // 分片被截断、频道被别的插件复用等异常不应该冒泡到 Netty 线程，
-                    // 否则一条坏包就可能把整条连接上的后续消息一起带走 (#411)
-                    debug("Failed to read proxy trchat message: ${e.message}")
                 }
             }
         }

@@ -1,7 +1,7 @@
 package me.arasple.mc.trchat.util
 
-import taboolib.common.PrimitiveIO
-import taboolib.common.PrimitiveSettings
+import taboolib.common.TabooLib
+import taboolib.common.io.isDebugMode
 import taboolib.common.platform.function.getDataFolder
 import taboolib.library.configuration.ConfigurationSection
 import taboolib.module.configuration.Configuration
@@ -31,10 +31,10 @@ object YamlUpdater {
             config.saveToFile(config.file)
         }
 
-        if (PrimitiveSettings.IS_DEBUG_MODE) {
-            PrimitiveIO.println("Auto updated configuration: $path, with ${updated.size} elements updated.")
+        if (isDebugMode) {
+            TabooLib.println("Auto updated configuration: $path, with ${updated.size} elements updated.")
             for (node in updated) {
-                PrimitiveIO.println("|- $node")
+                TabooLib.println("|- $node")
             }
         }
     }

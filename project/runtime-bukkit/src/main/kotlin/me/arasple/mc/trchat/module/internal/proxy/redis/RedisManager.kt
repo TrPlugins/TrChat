@@ -4,6 +4,8 @@ import me.arasple.mc.trchat.api.impl.BukkitProxyManager
 import me.arasple.mc.trchat.module.conf.file.Settings
 import me.arasple.mc.trchat.util.proxy.ProxyCodec
 import taboolib.common.LifeCycle
+import taboolib.common.TabooLib
+import taboolib.common.runtime.ScopedContext
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
@@ -43,9 +45,12 @@ object RedisManager {
 
     fun init(connection: SingleRedisConnection) {
         connection.subscribe(channel) {
-            val message = get<TrRedisMessage>(ignoreConstructor = true)
-            ProxyCodec.fromArray(message.data)?.let { packet ->
-                BukkitProxyManager.processor?.execute(packet)
+            // Redis 订阅回调运行在独立线程，需要手动传播插件上下文（6.5 不再静默回退）
+            ScopedContext.runWith(TabooLib.callerContext()) {
+                val message = get<TrRedisMessage>(ignoreConstructor = true)
+                ProxyCodec.fromArray(message.data)?.let { packet ->
+                    BukkitProxyManager.processor?.execute(packet)
+                }
             }
         }
     }
