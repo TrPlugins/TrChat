@@ -174,9 +174,17 @@ class ChatHook : Listener {
 
 <br />
 
-| Bukkit | BungeeCord | Velocity |
-| :---: | :---: | :---: |
-| ![Bukkit](https://bstats.org/signatures/bukkit/TrChat.svg) | ![BungeeCord](https://bstats.org/signatures/bungeecord/TrChat.svg) | ![Velocity](https://bstats.org/signatures/velocity/TrChat.svg) |
+**Bukkit**
+
+![Bukkit](https://bstats.org/signatures/bukkit/TrChat.svg)
+
+**BungeeCord**
+
+![BungeeCord](https://bstats.org/signatures/bungeecord/TrChat.svg)
+
+**Velocity**
+
+![Velocity](https://bstats.org/signatures/velocity/TrChat.svg)
 
 </details>
 
