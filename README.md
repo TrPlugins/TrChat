@@ -4,13 +4,13 @@
 
 ### 面向现代 Minecraft 服务端的全平台聊天引擎
 
-*Advanced Cross-Platform Chat Control for Minecraft `1.8 – 26.2`*
+*Advanced Cross-Platform Chat Control for Minecraft `1.8 – 26.3`*
 
 <p>
   <a href="https://github.com/TrPlugins/TrChat/releases"><img src="https://img.shields.io/github/v/release/TrPlugins/TrChat?style=flat-square&color=2563eb&label=Release" alt="Release" /></a>
   <a href="https://github.com/TrPlugins/TrChat/releases"><img src="https://img.shields.io/github/downloads/TrPlugins/TrChat/total?style=flat-square&color=0f766e&label=Downloads" alt="Downloads" /></a>
   <a href="https://github.com/TrPlugins/TrChat/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/TrPlugins/TrChat/build.yml?branch=v2&style=flat-square&label=Build" alt="Build" /></a>
-  <img src="https://img.shields.io/badge/Minecraft-1.8%20--%2026.2-475569?style=flat-square" alt="Minecraft 1.8 - 26.2" />
+  <img src="https://img.shields.io/badge/Minecraft-1.8%20--%2026.3-475569?style=flat-square" alt="Minecraft 1.8 - 26.3" />
   <a href="LICENSE"><img src="https://img.shields.io/github/license/TrPlugins/TrChat?style=flat-square&color=475569&label=License" alt="License" /></a>
 </p>
 
@@ -30,11 +30,11 @@
 
 | 维度 | 能力概览 |
 | :--- | :--- |
-| **单包全栈** | 单一 JAR 同时运行于 **Spigot / Paper / Purpur / Folia** 与 **BungeeCord / Velocity**，横跨 `1.8 – 26.2`，基于 TabooLib 6 自动按需拉取运行库，零前置依赖 |
+| **单包全栈** | 单一 JAR 同时运行于 **Spigot / Paper / Purpur / Folia** 与 **BungeeCord / Velocity**，横跨 `1.8 – 26.3`，基于 TabooLib 6 自动按需拉取运行库，零前置依赖 |
 | **组件与频道** | 声明式无限频道（前缀 / 指令 / 范围 / 条件路由）、JSON 悬停与点击动作、HEX / 渐变 / 彩虹 / 文字阴影 / **MiniMessage**，内嵌 **Kether** & **JavaScript** 双脚本引擎 |
 | **集群通信网** | 原生插件通道与 **Redis** 桥接、`Double-Transfer` 双模式投递、大消息自动分片与去重、跨版本混搭子服物品悬停安全降级、按来源子服权限过滤 |
 | **交互与展示** | 物品 `[i]` / 背包 `[inv]` / 末影箱 `[ender]` 跨服实时 GUI 预览、`@提及` / `@全体`、图片预览、命令控制器，以及基于正则与组件的自定义功能模块 |
-| **立体风控** | 相似度防刷屏 / 高频限流 / 句内重复词组剪枝、本地 + 云端敏感词库、**花体 Unicode 归一化防绕过**、`/shadowmute` 隐形禁言、消息撤回，同步覆盖铁砧、告示牌与书本 |
+| **立体风控** | 相似度防刷屏 / 高频限流 / 句内重复词组剪枝、本地 + 云端敏感词库、花体 Unicode 归一化防绕过、`/shadowmute` 隐形禁言、消息撤回，同步覆盖铁砧、告示牌与书本 |
 | **生态级兼容** | 样式优先的组件管线（完整保留 **ItemsAdder / CraftEngine** 表情字体与颜色继承）、**CMI** 字节码级防冲突（无需改动 CMI 配置）、多数据库持久化 |
 
 ---

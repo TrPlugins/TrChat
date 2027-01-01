@@ -4,14 +4,14 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     java
-    id("io.izzel.taboolib") version "3.0.4"
+    id("io.izzel.taboolib") version "3.0.7"
     id("org.jetbrains.kotlin.jvm") version "2.4.10"
 }
 
 // 3.0.4 不再提供默认 TabooLib 版本，根项目也需显式声明
 taboolib {
     version {
-        taboolib = "6.5.0-3d05d45"
+        taboolib = "6.5.0-148b34b"
     }
 }
 
@@ -53,7 +53,7 @@ subprojects {
 //            disableOnUnsupportedVersion = false
         }
         version {
-            taboolib = "6.5.0-3d05d45"
+            taboolib = "6.5.0-148b34b"
             coroutines = null
         }
     }
