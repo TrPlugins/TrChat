@@ -1,16 +1,17 @@
+<!--suppress HtmlDeprecatedAttribute -->
 <div align="center">
 
 <img src="https://user-images.githubusercontent.com/34670283/160282372-a048a12c-911a-40da-8dce-a737c9596055.png" alt="TrChat" width="520" />
 
 ### Advanced Cross-Platform Chat Control for Minecraft
 
-*One unified engine across `1.8 – 26.2`, Bukkit / Folia, BungeeCord, Velocity & Redis*
+*One unified engine across `1.8 – 26.3`, Bukkit / Folia, BungeeCord, Velocity & Redis*
 
 <p>
   <a href="https://github.com/TrPlugins/TrChat/releases"><img src="https://img.shields.io/github/v/release/TrPlugins/TrChat?style=flat-square&color=2563eb&label=Release" alt="Release" /></a>
   <a href="https://github.com/TrPlugins/TrChat/releases"><img src="https://img.shields.io/github/downloads/TrPlugins/TrChat/total?style=flat-square&color=0f766e&label=Downloads" alt="Downloads" /></a>
   <a href="https://github.com/TrPlugins/TrChat/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/TrPlugins/TrChat/build.yml?branch=v2&style=flat-square&label=Build" alt="Build" /></a>
-  <img src="https://img.shields.io/badge/Minecraft-1.8%20--%2026.2-475569?style=flat-square" alt="Minecraft 1.8 - 26.2" />
+  <img src="https://img.shields.io/badge/Minecraft-1.8%20--%2026.3-475569?style=flat-square" alt="Minecraft 1.8 - 26.3" />
   <a href="LICENSE"><img src="https://img.shields.io/github/license/TrPlugins/TrChat?style=flat-square&color=475569&label=License" alt="License" /></a>
 </p>
 
@@ -30,7 +31,7 @@
 
 | Pillar | Capabilities |
 | :--- | :--- |
-| **Single-JAR Full Stack** | Runs on **Spigot / Paper / Purpur / Folia** and **BungeeCord / Velocity** from one artifact across `1.8 – 26.2`, with zero manual runtime dependencies via TabooLib 6 |
+| **Single-JAR Full Stack** | Runs on **Spigot / Paper / Purpur / Folia** and **BungeeCord / Velocity** from one artifact across `1.8 – 26.3`, with zero manual runtime dependencies via TabooLib 6 |
 | **Declarative Channels** | Unlimited channels with prefix/command/range/condition routing, rich JSON hover & click actions, HEX / gradients / rainbow / text shadow / **MiniMessage**, and embedded **Kether** & **JavaScript** scripting |
 | **Cross-Server Mesh** | Native proxy messaging & **Redis** bridge, `Double-Transfer` delivery modes, chunked & deduplicated large payloads, version-safe item hover stripping on mixed-version networks, and per-source-server receive permissions |
 | **Interactive Functions** | Cross-server GUI previews for items `[i]`, inventories `[inv]`, and ender chests `[ender]`, `@mentions`, image previews, command controller, and regex-driven custom component functions |
@@ -179,6 +180,7 @@ An end-to-end test suite (`e2e/`) validates real client chat flows across Paper,
 
 </details>
 
+<!--suppress HtmlDeprecatedAttribute -->
 <div align="center">
 
 <sub>Powered by <a href="https://github.com/TabooLib/taboolib">TabooLib</a> · Created by <a href="https://github.com/Arasple">Arasple</a> &amp; <a href="https://github.com/ItsFlicker">ItsFlicker</a> · Released under the <a href="LICENSE">MIT License</a></sub>

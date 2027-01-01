@@ -95,8 +95,13 @@ subprojects {
     }
 }
 
-gradle.buildFinished {
-    buildDir.deleteRecursively()
+// 根项目也会生成一份 Jar, 构建结束后清理根目录 build 产物, 避免与 plugin/build/libs 中的发行包混淆
+tasks.register<Delete>("cleanupRootBuild") {
+    delete(layout.buildDirectory)
+}
+
+tasks.named("build") {
+    finalizedBy("cleanupRootBuild")
 }
 
 tasks.register("runChecks") {

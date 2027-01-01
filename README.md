@@ -1,3 +1,4 @@
+<!--suppress HtmlDeprecatedAttribute -->
 <div align="center">
 
 <img src="https://user-images.githubusercontent.com/34670283/160282372-a048a12c-911a-40da-8dce-a737c9596055.png" alt="TrChat" width="520" />
@@ -179,6 +180,7 @@ class ChatHook : Listener {
 
 </details>
 
+<!--suppress HtmlDeprecatedAttribute -->
 <div align="center">
 
 <sub>Powered by <a href="https://github.com/TabooLib/taboolib">TabooLib</a> · Created by <a href="https://github.com/Arasple">Arasple</a> &amp; <a href="https://github.com/ItsFlicker">ItsFlicker</a> · Released under the <a href="LICENSE">MIT License</a></sub>
