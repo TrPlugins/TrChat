@@ -12,7 +12,9 @@ import me.arasple.mc.trchat.module.display.channel.Channel
 import me.arasple.mc.trchat.module.display.function.Function
 import me.arasple.mc.trchat.module.internal.data.PlayerData
 import me.arasple.mc.trchat.module.internal.hook.HookPlugin
+import me.arasple.mc.trchat.module.internal.hook.ext.HookPlaceholderAPI
 import me.arasple.mc.trchat.util.YamlUpdater
+import me.arasple.mc.trchat.util.installTrChatColorTransfer
 import me.arasple.mc.trchat.util.hasClass
 import org.bukkit.Bukkit
 import taboolib.common.LifeCycle
@@ -59,6 +61,7 @@ object TrChatBukkit : Plugin() {
     }
 
     override fun onLoad() {
+        installTrChatColorTransfer()
         console().sendLang("Plugin-Loading", Bukkit.getBukkitVersion())
     }
 
@@ -70,6 +73,7 @@ object TrChatBukkit : Plugin() {
 //            ) disablePacketListener()
         NMS.instance
         BukkitProxyManager.processor
+        HookPlaceholderAPI.register()
         HookPlugin.printInfo()
         reload(console())
         console().sendLang("Plugin-Enabled", pluginVersion)
@@ -80,6 +84,7 @@ object TrChatBukkit : Plugin() {
     }
 
     override fun onDisable() {
+        HookPlaceholderAPI.unregister()
         BukkitProxyManager.close()
 
         ChatSession.sessions.clear()
@@ -89,6 +94,7 @@ object TrChatBukkit : Plugin() {
     }
 
     fun reload(notify: ProxyCommandSender) {
+        installTrChatColorTransfer()
         Settings.conf.reload()
         Functions.conf.reload()
         Filters.conf.reload()

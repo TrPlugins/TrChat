@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.internal
 
+import me.arasple.mc.trchat.util.installTrChatColorTransfer
 import me.arasple.mc.trchat.util.proxy.GlobalMutePacket
 import me.arasple.mc.trchat.api.impl.BungeeProxyManager
 import net.md_5.bungee.api.ProxyServer
@@ -24,6 +25,7 @@ object TrChatBungee : Plugin() {
     const val TRCHAT_CHANNEL = "trchat:main"
 
     override fun onLoad() {
+        installTrChatColorTransfer()
         console().sendLang("Plugin-Loading", server<ProxyServer>().version)
         console().sendLang("Plugin-Proxy-Supported", "Bungee")
     }

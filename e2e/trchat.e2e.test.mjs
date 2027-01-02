@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { GUEST_NAME, OP_NAME, TrChatWorld, VERSION, sleep, waitForChat } from './harness.mjs';
+import { GUEST_NAME, OP_NAME, TrChatWorld, VERSION, sleep, until, waitForChat } from './harness.mjs';
 
 const world = new TrChatWorld();
 const marker = (kind) => 'trchat-e2e-' + kind + '-' + Array.from({ length: 18 }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
@@ -72,6 +72,46 @@ test('tellsimple 发送传统颜色组件且只送达指定目标', async () => 
   assert.ok(line.message.includes(text), line.message);
   assert.equal(line.message.includes('&a'), false, '传统色码应解析为聊天组件格式');
   assert.equal(world.operator.chatSince(operatorSince).some((entry) => entry.message.includes(text)), false, '非目标客户端不应收到私发消息');
+});
+
+test('提及与物品展示格式中的颜色码被正确解析', async () => {
+  // @ 提及（语言文件里的 json 格式）
+  let since = world.guest.lastSeq;
+  await world.operator.chat('@' + GUEST_NAME + ' ' + marker('mention'));
+  let line = await waitForChat(world.guest, since, (message) => message.includes('@' + GUEST_NAME), '访客收到 @ 提及消息');
+  assert.equal(/&[0-9a-fk-or]/i.test(line.message), false, '@ 提及格式不应显示原始颜色码: ' + line.message);
+
+  // [i] 空手展示（语言文件里的 text 格式）
+  await world.server.command('clear ' + OP_NAME);
+  await sleep(500);
+  const airText = marker('itemaircolor');
+  since = world.guest.lastSeq;
+  await world.operator.chat('[i] ' + airText);
+  line = await waitForChat(world.guest, since, (message) => message.includes(airText), '空手展示消息送达');
+  assert.equal(/&[0-9a-fk-or]/i.test(line.message), false, '空手展示格式不应显示原始颜色码: ' + line.message);
+
+  // [i] 真实物品展示（语言文件里的 json 格式 + 变量替换）
+  await world.server.command('give ' + OP_NAME + ' minecraft:diamond_sword');
+  await sleep(800);
+  const itemText = marker('itemcolor');
+  since = world.guest.lastSeq;
+  await world.operator.chat('[i] ' + itemText);
+  line = await waitForChat(world.guest, since, (message) => message.includes(itemText), '物品展示消息送达');
+  assert.equal(/&[0-9a-fk-or]/i.test(line.message), false, '物品展示格式不应显示原始颜色码: ' + line.message);
+});
+
+test('TrChat 的 PAPI 变量可以正常解析', async () => {
+  await world.server.command('papi parse ' + OP_NAME + ' %trchat_channel%');
+  const matched = await until(() => {
+    const tail = world.startupLines.slice(-20).map((line) => line.replace(/\x1b\[[0-9;]*m/g, ''));
+    return tail.find((line) => /:\s*Normal\s*$/.test(line));
+  }, 'PAPI 变量 trchat_channel 应解析为默认频道 Normal', 10_000);
+  assert.ok(matched, 'trchat_channel 未解析');
+  assert.equal(
+    world.startupLines.slice(-20).some((line) => line.includes('%trchat_channel%')),
+    false,
+    'PAPI 变量不应原样显示',
+  );
 });
 
 test('tellmini 发送 MiniMessage 组件到指定目标', async () => {

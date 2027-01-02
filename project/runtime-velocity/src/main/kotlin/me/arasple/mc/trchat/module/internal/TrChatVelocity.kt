@@ -1,5 +1,6 @@
 package me.arasple.mc.trchat.module.internal
 
+import me.arasple.mc.trchat.util.installTrChatColorTransfer
 import me.arasple.mc.trchat.util.proxy.GlobalMutePacket
 import me.arasple.mc.trchat.api.impl.VelocityProxyManager
 import taboolib.common.platform.Platform
@@ -33,6 +34,7 @@ object TrChatVelocity : Plugin() {
     }
 
     override fun onLoad() {
+        installTrChatColorTransfer()
         Components.useAdventure = true
         plugin.server.channelRegistrar.register(VelocityProxyManager.incoming, VelocityProxyManager.outgoing)
         console().sendLang("Plugin-Loading", plugin.server.version.version)

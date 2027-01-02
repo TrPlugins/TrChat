@@ -6,14 +6,17 @@ import me.arasple.mc.trchat.module.internal.hook.isVanished
 import me.arasple.mc.trchat.util.PAPIUtil
 import me.arasple.mc.trchat.util.data
 import me.arasple.mc.trchat.util.session
+import me.clip.placeholderapi.expansion.PlaceholderExpansion
 import org.bukkit.Bukkit
+import org.bukkit.OfflinePlayer
 import org.bukkit.entity.Player
+import taboolib.common.TabooLib
 import taboolib.common.platform.Platform
 import taboolib.common.platform.PlatformSide
 import taboolib.common.platform.event.EventPriority
 import taboolib.common.platform.event.SubscribeEvent
+import taboolib.common.runtime.ScopedContext
 import taboolib.module.chat.uncolored
-import taboolib.platform.compat.PlaceholderExpansion
 
 /**
  * TrChatPlaceholders
@@ -23,14 +26,55 @@ import taboolib.platform.compat.PlaceholderExpansion
  * @since 2021/8/9 23:09
  */
 @PlatformSide(Platform.BUKKIT)
-object HookPlaceholderAPI : PlaceholderExpansion {
+object HookPlaceholderAPI {
 
     private var checked = false
+    private var expansion: PlaceholderExpansion? = null
 
-    override val identifier: String
-        get() = "trchat"
+    fun register() {
+        if (expansion != null || Bukkit.getPluginManager().getPlugin("PlaceholderAPI")?.isEnabled != true) {
+            return
+        }
+        val description = Bukkit.getPluginManager().getPlugin("TrChat")?.description
+        val ownerCtx = TabooLib.callerContext()
+        val registered = object : PlaceholderExpansion() {
+            override fun getIdentifier(): String {
+                return "trchat"
+            }
 
-    override fun onPlaceholderRequest(player: Player?, args: String): String {
+            override fun getAuthor(): String {
+                return description?.authors?.joinToString(", ")?.ifBlank { "Arasple, ItsFlicker" } ?: "Arasple, ItsFlicker"
+            }
+
+            override fun getVersion(): String {
+                return description?.version ?: "unknown"
+            }
+
+            override fun persist(): Boolean {
+                return true
+            }
+
+            override fun onPlaceholderRequest(player: Player?, params: String): String {
+                if (ownerCtx.isClosed) return ""
+                return ScopedContext.callWith(ownerCtx) { resolve(player, params) }
+            }
+
+            override fun onRequest(player: OfflinePlayer?, params: String): String {
+                if (ownerCtx.isClosed) return ""
+                return ScopedContext.callWith(ownerCtx) { resolve(player?.takeIf { it.isOnline }?.player, params) }
+            }
+        }
+        if (registered.register()) {
+            expansion = registered
+        }
+    }
+
+    fun unregister() {
+        expansion?.let { runCatching { it.unregister() } }
+        expansion = null
+    }
+
+    private fun resolve(player: Player?, args: String): String {
         if (player != null && player.isOnline) {
             val params = args.split('_')
             val session = player.session
@@ -68,5 +112,4 @@ object HookPlaceholderAPI : PlaceholderExpansion {
             e.isCancelled = true
         }
     }
-
 }
